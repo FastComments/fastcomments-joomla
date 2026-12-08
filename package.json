@@ -1,11 +1,13 @@
 {
   "name": "fastcomments-joomla",
-  "version": "1.0.0",
-  "description": "Build tooling for the FastComments Joomla package (plugin + modules).",
+  "version": "1.1.0",
+  "description": "Build and test tooling for the FastComments Joomla package.",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node packaging/build.mjs"
+    "build": "node packaging/build.mjs",
+    "test": "vendor/bin/phpunit",
+    "test:integration": "node test/run-integration.mjs"
   },
   "license": "GPL-2.0-or-later"
 }

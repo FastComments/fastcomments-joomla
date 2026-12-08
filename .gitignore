@@ -2,5 +2,6 @@
 *.DS_Store
 dist/
 node_modules/
-test/joomla-data/
-test/db-data/
+vendor/
+.phpunit.result.cache
+.phpunit.cache/

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://developer.joomla.org/schemas/json-schema/web_assets.json",
+  "name": "lib_fastcomments",
+  "version": "@VERSION@",
+  "description": "FastComments widget loader",
+  "license": "GPL-2.0-or-later",
+  "assets": [
+    {
+      "name": "lib_fastcomments.widgets",
+      "type": "script",
+      "uri": "lib_fastcomments/fastcomments.js",
+      "version": "@VERSION@",
+      "attributes": {
+        "defer": true
+      }
+    }
+  ]
+}

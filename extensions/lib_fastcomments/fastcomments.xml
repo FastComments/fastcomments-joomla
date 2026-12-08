@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension type="library" method="upgrade">
+    <name>LIB_FASTCOMMENTS</name>
+    <libraryname>fastcomments</libraryname>
+    <author>FastComments</author>
+    <creationDate>@DATE@</creationDate>
+    <copyright>(C) 2026 FastComments. All rights reserved.</copyright>
+    <license>GNU General Public License version 2 or later</license>
+    <authorEmail>support@fastcomments.com</authorEmail>
+    <authorUrl>https://fastcomments.com</authorUrl>
+    <version>@VERSION@</version>
+    <description>LIB_FASTCOMMENTS_XML_DESCRIPTION</description>
+    <namespace path="src">FastComments\Library</namespace>
+
+    <files>
+        <folder>src</folder>
+    </files>
+
+    <media destination="lib_fastcomments" folder="media">
+        <folder>js</folder>
+        <filename>joomla.asset.json</filename>
+    </media>
+
+    <languages folder="language">
+        <language tag="en-GB">en-GB/lib_fastcomments.sys.ini</language>
+    </languages>
+</extension>

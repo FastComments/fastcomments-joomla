@@ -1,12 +1,14 @@
-# Throwaway Joomla 5 environment for testing the FastComments package.
+# Throwaway Joomla stack for testing the FastComments package.
 #
-#   1. From the repo root: node packaging/build.mjs   (produces dist/pkg_fastcomments.zip)
-#   2. docker compose -f test/docker-compose.yml up -d
-#   3. Open http://localhost:8080  (admin: http://localhost:8080/administrator)
+#   npm run build
+#   node test/run-integration.mjs            # boots the stack, installs, seeds, runs the tests
 #
-# The package auto-installs on FIRST boot via JOOMLA_EXTENSIONS_PATHS. To retest a
-# rebuilt package, either reinstall inside the container (see test/README.md) or
-# reset the environment with:  docker compose -f test/docker-compose.yml down -v
+# JOOMLA_IMAGE picks the Joomla version (default: Joomla 5.4). The site is at
+# http://localhost:${JOOMLA_PORT:-8087} (admin: /administrator, admin / AdminPass123456),
+# captured mail at http://localhost:${MAILPIT_PORT:-8097}, and the mock FastComments
+# API at http://localhost:${MOCK_API_PORT:-9087}.
+
+name: fastcomments-joomla-test
 
 services:
   db:
@@ -16,40 +18,44 @@ services:
       MARIADB_DATABASE: joomla
       MARIADB_USER: joomla
       MARIADB_PASSWORD: joomlapw
-    volumes:
-      - db-data:/var/lib/mysql
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
       timeout: 5s
-      retries: 20
+      retries: 30
 
   joomla:
-    image: joomla:5-php8.3-apache
+    image: ${JOOMLA_IMAGE:-joomla:5.4-php8.3-apache}
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - "8087:80"
+      - "${JOOMLA_PORT:-8087}:80"
     environment:
       JOOMLA_DB_HOST: db
       JOOMLA_DB_USER: joomla
       JOOMLA_DB_PASSWORD: joomlapw
       JOOMLA_DB_NAME: joomla
-      # Setting these makes the official image run the unattended install and
-      # skip the interactive web wizard.
+      # These make the image run the unattended install. The password must be
+      # longer than 12 characters or the install is silently skipped.
       JOOMLA_SITE_NAME: "FastComments Test"
-      JOOMLA_ADMIN_USER: "Administrator"
+      JOOMLA_ADMIN_USER: "Site Admin"
       JOOMLA_ADMIN_USERNAME: admin
       JOOMLA_ADMIN_PASSWORD: AdminPass123456
       JOOMLA_ADMIN_EMAIL: admin@example.com
-      # Auto-install the built package on first boot (semicolon-separated paths).
-      JOOMLA_EXTENSIONS_PATHS: "/opt/extensions/pkg_fastcomments.zip"
     volumes:
-      - joomla-data:/var/www/html
-      # Mount the build output read-only so the container can install the package.
       - ../dist:/opt/extensions:ro
+      - ./fixtures:/opt/fixtures:ro
 
-volumes:
-  db-data:
-  joomla-data:
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "${MAILPIT_PORT:-8097}:8025"
+
+  mockapi:
+    image: node:22-alpine
+    command: ["node", "/opt/mock-api/server.mjs"]
+    ports:
+      - "${MOCK_API_PORT:-9087}:9000"
+    volumes:
+      - ./mock-api:/opt/mock-api:ro

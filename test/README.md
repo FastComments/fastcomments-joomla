@@ -1,96 +1,55 @@
-# FastComments Joomla — test environment
+# FastComments Joomla tests
 
-A throwaway Joomla 5 + MariaDB stack (Docker) for manually verifying the package.
-
-## 1. Build the package
-
-From the repo root (`fastcomments-joomla/`):
+## Unit tests
 
 ```
-node packaging/build.mjs
+composer install
+vendor/bin/phpunit
 ```
 
-This writes `dist/pkg_fastcomments.zip` (stable name, used by the compose file) plus
-versioned copies of the package and every individual extension.
+They cover the library classes that do not need Joomla: `Settings`, `ArticleThread`, `SsoPayload`, `WebhookSignature`, `CommentNotification` and `Styles`.
 
-## 2. Start Joomla
+## Integration tests
 
 ```
-docker compose -f test/docker-compose.yml up -d
+npm run build
+node test/run-integration.mjs
 ```
+
+The runner:
+
+1. starts a fresh stack from `test/docker-compose.yml`: Joomla, MariaDB, Mailpit and a mock FastComments API (`test/mock-api/server.mjs`), which records every request
+2. waits for Joomla's unattended install
+3. installs `dist/pkg_fastcomments.zip` with `cli/joomla.php extension:install`
+4. points Joomla's mail at Mailpit and runs `test/fixtures/seed.php`, which sets the plugin config and creates two categories, five articles and two modules
+5. runs `test/integration/*.test.mjs` one file at a time
+
+| Option | Effect |
+|---|---|
+| `JOOMLA_IMAGE=joomla:6.2-php8.4-apache` | Joomla version to test. Default `joomla:5.4-php8.3-apache`. |
+| `--reuse` | Keep the running stack; only reinstall the package and reseed. |
+| `--down` | Remove the stack afterwards. |
+| `JOOMLA_PORT`, `MAILPIT_PORT`, `MOCK_API_PORT` | Host ports. Defaults 8087, 8097 and 9087. |
+
+With the stack up:
 
 - Site: <http://localhost:8087>
-- Admin: <http://localhost:8087/administrator> (user `admin`, password `AdminPass123456`)
+- Admin: <http://localhost:8087/administrator>, user `admin`, password `AdminPass123456`
+- Mail: <http://localhost:8097>
+- Mock API requests: <http://localhost:9087/__requests>
 
-The official `joomla` image runs an **unattended** install (no web wizard) because
-`JOOMLA_DB_*`, `JOOMLA_SITE_NAME` and `JOOMLA_ADMIN_*` are set, and installs
-`pkg_fastcomments.zip` on first boot via `JOOMLA_EXTENSIONS_PATHS`. First boot takes
-a minute or two while Joomla extracts. Watch progress with:
+The plugin's Site URL points at the mock API, so the noscript iframe and page sync go there; the widget scripts still load from the real CDN with the `demo` tenant.
 
-```
-docker compose -f test/docker-compose.yml logs -f joomla
-```
-
-### If the extension did not auto-install
-
-`JOOMLA_EXTENSIONS_PATHS` only runs on the **first** boot (empty `joomla-data`
-volume). To reinstall manually via the Joomla console, first copy the package to a
-**writable** path inside the container - the `/opt/extensions` mount is read-only,
-and the installer extracts the zip next to the source file:
+`test/fixtures/plugin-params.php '<json>'` changes plugin settings in a running stack:
 
 ```
-docker compose -f test/docker-compose.yml exec joomla sh -c \
-  'cp /opt/extensions/pkg_fastcomments.zip /var/www/html/tmp/ \
-   && php /var/www/html/cli/joomla.php extension:install --path=/var/www/html/tmp/pkg_fastcomments.zip'
+docker compose -f test/docker-compose.yml exec -u www-data joomla php /opt/fixtures/plugin-params.php '{"comment_style": "livechat"}'
 ```
 
-(Or admin UI → **System → Install → Extensions → Upload Package File**.)
+Remove the stack with `docker compose -f test/docker-compose.yml down -v`.
 
-### Seed test content automatically
+## Notes
 
-Instead of clicking through the admin UI, run the provided seed script. It enables
-and configures the plugin (Tenant ID `demo`, counts on), creates a category with
-three articles, and publishes a Recent Comments module:
-
-```
-docker compose -f test/docker-compose.yml cp test/seed.php joomla:/var/www/html/seed.php
-docker compose -f test/docker-compose.yml exec joomla php /var/www/html/seed.php
-```
-
-## 3. Configure
-
-1. **System → Manage → Plugins**, search "FastComments", open it, **enable** it.
-2. Set **Tenant ID** (`demo` works for a quick look, or a real tenant + **API Secret**
-   for Secure SSO), choose a **Commenting Style**, and toggle **Show Comment Counts
-   in Listings** on.
-3. **Content → Categories** → create a category (e.g. "Blog").
-4. **Content → Articles** → create 2-3 articles in that category.
-5. **Menus → Main Menu → New** → a *Category Blog* menu item pointing at the category
-   (so you have a list view to test counts + the double-render fix).
-
-## 4. Verify
-
-- **Single article view**: open one article — the comment widget renders once below
-  the content.
-- **List view (double-render fix)**: open the Category Blog — the full widget must
-  **not** appear under every teaser; only a `fast-comments-count` badge under each
-  title (with counts enabled). Confirm `embed-widget-comment-count-bulk.min.js` loads
-  exactly once (Network tab).
-- **Commenting styles**: switch the plugin's style to Live Chat / Collab Chat / Image
-  Chat and confirm the correct CDN script loads (`embed-live-chat` / `embed-collab-chat`
-  / `embed-image-chat`) and mounts (collab/image attach to the article body).
-- **Secure SSO**: log in as a Joomla user; with a real tenant + API secret the signed
-  identity should appear in the widget. Verify against the tenant in the FastComments
-  dashboard.
-- **Modules**: **Content → Site Modules → New** → pick "FastComments: Recent Comments"
-  (and Recent Discussions / Top Pages), set Tenant ID + position, publish, assign to
-  all pages. Confirm each renders in the sidebar and loads its widget script.
-
-## 5. Reset
-
-```
-docker compose -f test/docker-compose.yml down -v
-```
-
-Removes the containers and the `joomla-data` / `db-data` volumes so the next `up`
-re-runs the unattended install and re-installs the package fresh.
+- `JOOMLA_ADMIN_PASSWORD` must be longer than 12 characters, or the image skips its unattended install without an error.
+- `/opt/extensions` is mounted read-only and the installer unpacks next to the ZIP, so the runner copies the ZIP to `/var/www/html/tmp` first.
+- The build clears the contents of `dist/` rather than the directory, so the bind mount survives rebuilds.

@@ -8,447 +8,489 @@
 
 namespace FastComments\Plugin\Content\FastComments\Extension;
 
-defined('_JEXEC') or die;
+\defined('_JEXEC') or die;
 
+use FastComments\Library\Api\PagesApi;
+use FastComments\Library\Api\PagesApiException;
+use FastComments\Library\ArticleThread;
+use FastComments\Library\Settings;
+use FastComments\Library\Sso\SsoBuilder;
+use FastComments\Library\Webhook\CommentNotification;
+use FastComments\Library\Webhook\WebhookSignature;
+use FastComments\Library\Widget\Styles;
+use FastComments\Library\Widget\WidgetRenderer;
+use Joomla\CMS\Event\Content\AfterDisplayEvent;
+use Joomla\CMS\Event\Content\BeforeDisplayEvent;
+use Joomla\CMS\Event\Model\AfterDeleteEvent;
+use Joomla\CMS\Event\Model\AfterSaveEvent;
+use Joomla\CMS\Event\Model\PrepareFormEvent;
+use Joomla\CMS\Event\Plugin\AjaxEvent;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
+use Joomla\CMS\Http\HttpFactory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
+use Joomla\CMS\Mail\MailerFactoryInterface;
 use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\CMS\Router\Route;
-use Joomla\CMS\Session\Session;
-use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\User\User;
+use Joomla\Component\Content\Site\Helper\RouteHelper;
+use Joomla\Database\DatabaseAwareInterface;
+use Joomla\Database\DatabaseAwareTrait;
+use Joomla\Database\ParameterType;
 use Joomla\Event\Event;
 use Joomla\Event\SubscriberInterface;
+use Joomla\Registry\Registry;
 
-final class FastComments extends CMSPlugin implements SubscriberInterface
+final class FastComments extends CMSPlugin implements SubscriberInterface, DatabaseAwareInterface
 {
-    /**
-     * Whether the bulk comment-count script has already been emitted this request.
-     */
-    private bool $bulkCountLoaded = false;
+    use DatabaseAwareTrait;
+
+    protected $autoloadLanguage = true;
 
     /**
-     * Article ids the full widget has already rendered for this request (avoids duplicate markup).
-     *
-     * @var array<int, true>
+     * Contexts of the list views (category, blog, featured, archive) that show count badges.
      */
-    private array $renderedWidgetIds = [];
+    private const LIST_CONTEXTS = ['com_content.category', 'com_content.featured', 'com_content.archive'];
+
+    /**
+     * Contexts an article is saved or deleted in, from the backend and the frontend editor.
+     */
+    private const SAVE_CONTEXTS = ['com_content.article', 'com_content.form'];
+
+    private const NOTIFIED_TABLE = '#__fastcomments_notified';
+
+    /**
+     * @var array<int, true>  Articles whose widget was rendered this request.
+     */
+    private array $renderedArticles = [];
 
     public static function getSubscribedEvents(): array
     {
         return [
             'onContentAfterDisplay'  => 'onContentAfterDisplay',
             'onContentBeforeDisplay' => 'onContentBeforeDisplay',
+            'onContentPrepareForm'   => 'onContentPrepareForm',
+            'onContentAfterSave'     => 'onContentAfterSave',
+            'onContentAfterDelete'   => 'onContentAfterDelete',
+            'onAjaxFastcomments'     => 'onAjaxFastcomments',
         ];
     }
 
     /**
-     * Inject the FastComments widget after single-article content.
+     * The comment widget below a single article.
      */
     public function onContentAfterDisplay(Event $event): void
     {
+        if (!$event instanceof AfterDisplayEvent || $event->getContext() !== 'com_content.article') {
+            return;
+        }
+
         $app = $this->getApplication();
         if (!$app->isClient('site')) {
             return;
         }
 
-        if ($event->getArgument('context', '') !== 'com_content.article') {
+        $settings = $this->settings();
+        $item     = $event->getItem();
+        if ($settings->tenantId() === '' || empty($item->id) || !$this->canView($settings)) {
             return;
         }
 
-        $tenantId = $this->params->get('tenant_id', '');
-        if (empty($tenantId)) {
+        // The com_content.article context also fires for every teaser in some
+        // list layouts, so only the article's own page gets the widget.
+        if (!$this->isSingleArticleView((int) $item->id) || isset($this->renderedArticles[(int) $item->id])) {
             return;
         }
 
-        $item = $event->getArgument('subject', null);
-        if (!is_object($item) || empty($item->id)) {
+        $attribs = $this->attribs($item);
+        if (!ArticleThread::isEnabled($settings, (int) ($item->catid ?? 0), $attribs)) {
             return;
         }
+        $this->renderedArticles[(int) $item->id] = true;
 
-        // The full widget must only render on the single-article view. The
-        // com_content.article context also fires for every teaser in category,
-        // blog and featured list views, so guard against those here.
-        if (!$this->isSingleArticleView($item)) {
+        $urlId = ArticleThread::urlId((int) $item->id, $attribs);
+        $style = $settings->commentStyle();
+        if (WidgetRenderer::hasRendered($style, $urlId)) {
+            // A FastComments - Widget module loaded into the article text already mounts this widget on this thread.
             return;
         }
+        $pageUrl = $this->articleUrl($item);
 
-        if (isset($this->renderedWidgetIds[(int) $item->id])) {
-            return;
+        $config = [
+            'tenantId' => $settings->tenantId(),
+            'urlId'    => $urlId,
+            'url'      => $pageUrl,
+            'locale'   => $app->getLanguage()->getTag(),
+        ];
+        if (!empty($item->title)) {
+            $config['pageTitle'] = (string) $item->title;
         }
-        $this->renderedWidgetIds[(int) $item->id] = true;
 
-        $this->appendResult($event, $this->buildWidgetHtml($tenantId, $item));
+        $sso = SsoBuilder::build($settings, $app, $pageUrl);
+        if ($sso !== null) {
+            $config[$sso[0]] = $sso[1];
+        }
+
+        $html = WidgetRenderer::render($settings, $app, $style, $config);
+        if ($html !== '' && Styles::hasNoscript($style)) {
+            $html .= WidgetRenderer::noscript($settings, $urlId, $pageUrl, $sso !== null && $sso[0] === 'sso' ? $sso[1] : null);
+        }
+
+        $event->addResult($html);
     }
 
     /**
-     * Render a comment-count badge on each article teaser in list views.
+     * A comment count badge on each article teaser in list views.
      *
-     * Uses onContentBeforeDisplay (not onContentAfterTitle) because the default
-     * category/blog layout only echoes the after-title slot when the intro text
-     * is hidden, whereas the before-display slot always renders.
+     * Uses the before-display slot because the default blog layout only shows the
+     * after-title slot when the intro text is hidden.
      */
     public function onContentBeforeDisplay(Event $event): void
     {
+        if (!$event instanceof BeforeDisplayEvent || !\in_array($event->getContext(), self::LIST_CONTEXTS, true)) {
+            return;
+        }
+
         $app = $this->getApplication();
         if (!$app->isClient('site')) {
             return;
         }
 
-        // Category, blog, featured and archive list views fire this event with a
-        // list context (not com_content.article), which is exactly where a count
-        // badge belongs. The single-article view (com_content.article) is skipped
-        // because it already shows the full widget with its own count.
-        $listContexts = ['com_content.category', 'com_content.featured', 'com_content.archive'];
-        if (!in_array($event->getArgument('context', ''), $listContexts, true)) {
+        $settings = $this->settings();
+        $item     = $event->getItem();
+        if (!$settings->showCounts() || $settings->tenantId() === '' || empty($item->id) || !$this->canView($settings)) {
             return;
         }
 
-        if (!$this->params->get('show_counts', 0)) {
+        $attribs = $this->attribs($item);
+        if (!ArticleThread::isEnabled($settings, (int) ($item->catid ?? 0), $attribs)) {
             return;
         }
 
-        $tenantId = $this->params->get('tenant_id', '');
-        if (empty($tenantId)) {
-            return;
-        }
-
-        $item = $event->getArgument('subject', null);
-        if (!is_object($item) || empty($item->id)) {
-            return;
-        }
-
-        $this->appendResult($event, $this->buildCountHtml($tenantId, (int) $item->id));
+        $event->addResult(WidgetRenderer::countBadge($settings, $app, ArticleThread::urlId((int) $item->id, $attribs)));
     }
 
     /**
-     * True when the current request is the single-article view for this item.
+     * Adds the per-article FastComments options to the article editor.
      */
-    private function isSingleArticleView(object $item): bool
+    public function onContentPrepareForm(Event $event): void
+    {
+        if (!$event instanceof PrepareFormEvent) {
+            return;
+        }
+
+        $form = $event->getForm();
+        if ($form->getName() !== 'com_content.article') {
+            return;
+        }
+
+        Form::addFormPath(JPATH_PLUGINS . '/content/fastcomments/forms');
+        $form->loadFile('article', false);
+    }
+
+    /**
+     * Keeps the FastComments page title and URL in step with the article.
+     */
+    public function onContentAfterSave(Event $event): void
+    {
+        if (!$event instanceof AfterSaveEvent || $event->getIsNew() || !\in_array($event->getContext(), self::SAVE_CONTEXTS, true)) {
+            return;
+        }
+
+        $item = $event->getItem();
+        $api  = $this->pagesApi();
+        if ($api === null || empty($item->id)) {
+            return;
+        }
+
+        $urlId = ArticleThread::urlId((int) $item->id, $this->attribs($item));
+        $data  = ['title' => (string) $item->title, 'url' => $this->articleUrl($item)];
+
+        // A save must never fail because FastComments is unreachable.
+        try {
+            $page = $api->getPageByUrlId($urlId);
+            if ($page !== null) {
+                $api->updatePage((string) $page['id'], $data);
+            }
+        } catch (PagesApiException $e) {
+            Log::add('FastComments: could not sync article ' . (int) $item->id . ': ' . $e->getMessage(), Log::WARNING, 'fastcomments');
+        }
+    }
+
+    /**
+     * Removes the FastComments page, with its comments, when the article is deleted.
+     */
+    public function onContentAfterDelete(Event $event): void
+    {
+        if (!$event instanceof AfterDeleteEvent || !\in_array($event->getContext(), self::SAVE_CONTEXTS, true)) {
+            return;
+        }
+
+        $item = $event->getItem();
+        $api  = $this->pagesApi();
+        if ($api === null || empty($item->id)) {
+            return;
+        }
+
+        // A thread other articles still show, through a shared identifier, keeps its comments.
+        $urlId = ArticleThread::urlId((int) $item->id, $this->attribs($item));
+        foreach ($this->articlesUsing($urlId) as $article) {
+            if ((int) $article->id !== (int) $item->id) {
+                return;
+            }
+        }
+
+        try {
+            $page = $api->getPageByUrlId($urlId);
+            if ($page !== null) {
+                $api->deletePage((string) $page['id']);
+            }
+        } catch (PagesApiException $e) {
+            Log::add('FastComments: could not delete the page of article ' . (int) $item->id . ': ' . $e->getMessage(), Log::WARNING, 'fastcomments');
+        }
+    }
+
+    /**
+     * The webhook endpoint:
+     * index.php?option=com_ajax&group=content&plugin=fastcomments&format=raw
+     *
+     * Emails an article's author when a new comment is posted on it.
+     */
+    public function onAjaxFastcomments(Event $event): void
+    {
+        if (!$event instanceof AjaxEvent) {
+            return;
+        }
+
+        [$status, $body] = $this->handleWebhook();
+
+        $app = $this->getApplication();
+        $app->setHeader('status', (string) $status, true);
+        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $event->updateEventResult(json_encode($body));
+    }
+
+    /**
+     * @return array{0: int, 1: array<string, string>}
+     */
+    private function handleWebhook(): array
+    {
+        $settings = $this->settings();
+        if ($settings->apiSecret() === '') {
+            return [500, ['error' => 'Not configured']];
+        }
+
+        $server = $this->getApplication()->getInput()->server;
+        $body   = (string) file_get_contents('php://input');
+        if (!WebhookSignature::isValid(
+            $settings->apiSecret(),
+            $server->getString('HTTP_X_FASTCOMMENTS_TIMESTAMP', ''),
+            $server->getString('HTTP_X_FASTCOMMENTS_SIGNATURE', ''),
+            $body
+        )) {
+            return [403, ['error' => 'Invalid signature']];
+        }
+
+        if (strtoupper($server->getString('REQUEST_METHOD', '')) === 'DELETE' || !$settings->emailNotifications()) {
+            return [200, ['status' => 'ok']];
+        }
+
+        $payload = json_decode($body, true);
+        if (!\is_array($payload) || !isset($payload['urlId']) || !\is_string($payload['urlId']) || $payload['urlId'] === '') {
+            return [400, ['error' => 'Invalid payload']];
+        }
+
+        $article = $this->findArticle($payload['urlId']);
+        if ($article === null) {
+            return [200, ['status' => 'ok']];
+        }
+
+        $author = new User((int) $article->created_by);
+        if (empty($author->id) || $author->block || empty($author->email)) {
+            return [200, ['status' => 'ok']];
+        }
+
+        $commentId = CommentNotification::commentToNotify($payload, time(), (string) $author->email);
+        if ($commentId === null || !$this->claimNotification($commentId)) {
+            return [200, ['status' => 'ok']];
+        }
+
+        $this->sendNotification($author, $article, $payload);
+
+        return [200, ['status' => 'ok']];
+    }
+
+    /**
+     * The article a thread belongs to: the one whose default identifier it is,
+     * otherwise the first one that set it as its custom identifier.
+     */
+    private function findArticle(string $urlId): ?object
+    {
+        return $this->articlesUsing($urlId)[0] ?? null;
+    }
+
+    /**
+     * Every article whose thread is $urlId, the identifier's owner first.
+     *
+     * @return object[]
+     */
+    private function articlesUsing(string $urlId): array
+    {
+        $db         = $this->getDatabase();
+        $conditions = [];
+        $query      = $db->getQuery(true)
+            ->select($db->quoteName(['id', 'title', 'alias', 'catid', 'language', 'created_by', 'attribs']))
+            ->from($db->quoteName('#__content'))
+            ->order($db->quoteName('id') . ' ASC');
+
+        $ownerId = ArticleThread::articleIdFromUrlId($urlId);
+        if ($ownerId !== null) {
+            $conditions[] = $db->quoteName('id') . ' = :ownerId';
+            $query->bind(':ownerId', $ownerId, ParameterType::INTEGER);
+        }
+
+        // Joomla stores attribs with escaped slashes and Unicode; other code may
+        // not, so both spellings are searched and each match is checked below.
+        $patterns = [];
+        foreach (array_unique([
+            json_encode([ArticleThread::ATTRIB_IDENTIFIER => $urlId]),
+            json_encode([ArticleThread::ATTRIB_IDENTIFIER => $urlId], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        ]) as $json) {
+            // Backslash is the LIKE escape character, so the backslashes in the JSON need escaping too.
+            $patterns[] = '%' . addcslashes(substr($json, 1, -1), '\\%_') . '%';
+        }
+        foreach (array_keys($patterns) as $i) {
+            $conditions[] = $db->quoteName('attribs') . ' LIKE :pattern' . $i;
+            $query->bind(':pattern' . $i, $patterns[$i]);
+        }
+        $query->where('(' . implode(' OR ', $conditions) . ')');
+
+        $articles = array_values(array_filter(
+            $db->setQuery($query, 0, 50)->loadObjectList(),
+            fn (object $article): bool => ArticleThread::urlId((int) $article->id, $this->attribs($article)) === $urlId
+        ));
+
+        usort($articles, static fn (object $a, object $b): int => ((int) $b->id === $ownerId) <=> ((int) $a->id === $ownerId));
+
+        return $articles;
+    }
+
+    /**
+     * Records that a comment was notified. False when it already was, so each comment emails once.
+     */
+    private function claimNotification(string $commentId): bool
+    {
+        $db  = $this->getDatabase();
+        $now = time();
+
+        $cutoff = gmdate('Y-m-d H:i:s', $now - 2 * CommentNotification::MAX_AGE);
+        $db->setQuery(
+            $db->getQuery(true)
+                ->delete($db->quoteName(self::NOTIFIED_TABLE))
+                ->where($db->quoteName('created') . ' < :cutoff')
+                ->bind(':cutoff', $cutoff)
+        )->execute();
+
+        $created = gmdate('Y-m-d H:i:s', $now);
+        try {
+            $db->setQuery(
+                $db->getQuery(true)
+                    ->insert($db->quoteName(self::NOTIFIED_TABLE))
+                    ->columns($db->quoteName(['comment_id', 'created']))
+                    ->values(':id, :created')
+                    ->bind(':id', $commentId)
+                    ->bind(':created', $created)
+            )->execute();
+        } catch (\RuntimeException $e) {
+            // Duplicate key: another delivery of this comment got here first.
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function sendNotification(User $author, object $article, array $payload): void
+    {
+        $commenter = \is_string($payload['commenterName'] ?? null) && $payload['commenterName'] !== '' ? $payload['commenterName'] : Text::_('PLG_CONTENT_FASTCOMMENTS_EMAIL_SOMEONE');
+        $comment   = \is_string($payload['comment'] ?? null) ? $payload['comment'] : strip_tags((string) ($payload['commentHTML'] ?? ''));
+
+        $body = Text::sprintf('PLG_CONTENT_FASTCOMMENTS_EMAIL_BODY', $commenter, $article->title)
+            . "\n\n" . $comment
+            . "\n\n" . Text::sprintf('PLG_CONTENT_FASTCOMMENTS_EMAIL_VIEW', $this->articleUrl($article));
+
+        try {
+            $mailer = Factory::getContainer()->get(MailerFactoryInterface::class)->createMailer();
+            $mailer->addRecipient((string) $author->email, (string) $author->name);
+            $mailer->setSubject(Text::sprintf('PLG_CONTENT_FASTCOMMENTS_EMAIL_SUBJECT', $article->title));
+            $mailer->isHtml(false);
+            $mailer->setBody($body);
+            $mailer->Send();
+        } catch (\Throwable $e) {
+            Log::add('FastComments: could not email the author of article ' . (int) $article->id . ': ' . $e->getMessage(), Log::WARNING, 'fastcomments');
+        }
+    }
+
+    private function settings(): Settings
+    {
+        return new Settings($this->params->toArray());
+    }
+
+    private function pagesApi(): ?PagesApi
+    {
+        $settings = $this->settings();
+        if (!$settings->syncPages()) {
+            return null;
+        }
+
+        $api = new PagesApi($settings, HttpFactory::getHttp());
+
+        return $api->isConfigured() ? $api : null;
+    }
+
+    private function canView(Settings $settings): bool
+    {
+        $user = $this->getApplication()->getIdentity();
+
+        return $user instanceof User && \in_array($settings->accessLevel(), $user->getAuthorisedViewLevels(), false);
+    }
+
+    private function isSingleArticleView(int $itemId): bool
     {
         $input = $this->getApplication()->getInput();
 
         return $input->getCmd('option') === 'com_content'
             && $input->getCmd('view') === 'article'
-            && (int) $input->getInt('id') === (int) ($item->id ?? 0);
+            && $input->getInt('id') === $itemId;
     }
 
     /**
-     * Append HTML to the content event result, compatible with Joomla 4 and 5.
+     * The article's canonical, absolute URL, so tracking parameters never become the page URL.
      */
-    private function appendResult(Event $event, string $html): void
+    private function articleUrl(object $item): string
     {
-        if (method_exists($event, 'addResult')) {
-            // Joomla 5.x typed events.
-            $event->addResult($html);
-            return;
-        }
+        $slug  = (int) $item->id . (empty($item->alias) ? '' : ':' . $item->alias);
+        $route = RouteHelper::getArticleRoute($slug, (int) ($item->catid ?? 0), (string) ($item->language ?? '*'));
 
-        // Joomla 4.x generic events.
-        $currentResult = $event->getArgument('result', []);
-        if (!is_array($currentResult)) {
-            $currentResult = [$currentResult];
-        }
-        $currentResult[] = $html;
-        $event->setArgument('result', $currentResult);
+        return Route::link('site', $route, false, Route::TLS_IGNORE, true);
     }
 
     /**
-     * Build the full widget HTML (scripts, container, init JS, noscript fallback).
+     * @return array<string, mixed>
      */
-    private function buildWidgetHtml(string $tenantId, object $item): string
+    private function attribs(object $item): array
     {
-        $cdnUrl = rtrim($this->params->get('cdn_url', 'https://cdn.fastcomments.com'), '/');
-        $siteUrl = rtrim($this->params->get('site_url', 'https://fastcomments.com'), '/');
-        $ssoMode = $this->params->get('sso_mode', 'secure');
-        $commentStyle = $this->params->get('comment_style', 'comments');
-
-        $style = $this->getStyleDefinition($commentStyle);
-
-        $urlId = 'joomla-article-' . (int) $item->id;
-        $pageUrl = Uri::getInstance()->toString();
-
-        // Build widget config.
-        $config = [
-            'tenantId' => $tenantId,
-            'urlId'    => $urlId,
-            'url'      => $pageUrl,
-            'locale'   => $this->getApplication()->getLanguage()->getTag(),
-        ];
-        if (!empty($item->title)) {
-            $config['pageTitle'] = $item->title;
+        $attribs = $item->attribs ?? '';
+        if ($attribs instanceof Registry) {
+            return $attribs->toArray();
+        }
+        if (\is_array($attribs)) {
+            return $attribs;
         }
 
-        // Build SSO config.
-        /** @var User $user */
-        $user = $this->getApplication()->getIdentity();
-        $isLoggedIn = !$user->guest;
-        $loginUrl = Route::_('index.php?option=com_users&view=login', false);
-        $logoutUrl = Route::_('index.php?task=user.logout&' . Session::getFormToken() . '=1', false);
-
-        if ($ssoMode === 'secure') {
-            $config['sso'] = $this->buildSecureSso($user, $isLoggedIn, $loginUrl, $logoutUrl);
-        } elseif ($ssoMode === 'simple') {
-            $config['simpleSSO'] = $this->buildSimpleSso($user, $isLoggedIn, $loginUrl);
-        }
-
-        $jsonConfig = json_encode($config, JSON_UNESCAPED_SLASHES);
-        $cdnUrlEscaped = htmlspecialchars($cdnUrl, ENT_QUOTES, 'UTF-8');
-
-        // Script tags (de-duplicated across the style's steps).
-        $scripts = '';
-        $emitted = [];
-        foreach ($style['steps'] as $step) {
-            if (isset($emitted[$step['script']])) {
-                continue;
-            }
-            $emitted[$step['script']] = true;
-            $scripts .= '<script defer src="' . $cdnUrlEscaped . '/js/' . $step['script'] . '"></script>' . "\n";
-        }
-
-        // Widget container (only styles that mount into #fastcomments-widget need it).
-        $widgetHtml = $style['hasWidget'] ? '<div id="fastcomments-widget"></div>' : '';
-
-        // Init JS: a generic runner over the style's steps.
-        $stepsForJs = [];
-        foreach ($style['steps'] as $step) {
-            $stepsForJs[] = ['fn' => $step['fn'], 'mode' => $step['mode']];
-        }
-        $stepsJson = json_encode($stepsForJs, JSON_UNESCAPED_SLASHES);
-        $styleJs = json_encode($commentStyle);
-        $urlIdJs = json_encode($urlId);
-
-        $initJs = <<<JS
-<script>
-(function() {
-    if (!window.fcInitializedById) { window.fcInitializedById = {}; }
-    var dedupKey = {$styleJs} + ':' + {$urlIdJs};
-    if (window.fcInitializedById[dedupKey]) { return; }
-    var steps = {$stepsJson};
-    var config = {$jsonConfig};
-    function findContent() {
-        return document.querySelector('.com-content-article')
-            || document.querySelector('[itemprop="articleBody"]')
-            || document.querySelector('main')
-            || document.querySelector('[role="main"]');
-    }
-    function freshImages(content) {
-        return content ? content.querySelectorAll('img:not([data-fc-image-chat])') : [];
-    }
-    function ready() {
-        var widget = document.getElementById('fastcomments-widget');
-        var content = findContent();
-        for (var i = 0; i < steps.length; i++) {
-            var s = steps[i];
-            if (!window[s.fn]) { return false; }
-            if (s.mode === 'widget' && !widget) { return false; }
-            if (s.mode === 'content' && !content) { return false; }
-            if (s.mode === 'images' && freshImages(content).length === 0) { return false; }
-        }
-        return true;
-    }
-    var attempts = 0;
-    function run() {
-        attempts++;
-        if (attempts > 200) { return; }
-        if (!ready()) { setTimeout(run, attempts > 50 ? 500 : 50); return; }
-        window.fcInitializedById[dedupKey] = true;
-        var widget = document.getElementById('fastcomments-widget');
-        var content = findContent();
-        for (var i = 0; i < steps.length; i++) {
-            var s = steps[i];
-            if (s.mode === 'widget') {
-                window[s.fn](widget, config);
-            } else if (s.mode === 'content') {
-                window[s.fn](content, config);
-            } else if (s.mode === 'images') {
-                var imgs = freshImages(content);
-                for (var j = 0; j < imgs.length; j++) {
-                    imgs[j].setAttribute('data-fc-image-chat', 'true');
-                    window[s.fn](imgs[j], config);
-                }
-            }
-        }
-    }
-    run();
-})();
-</script>
-JS;
-
-        // Noscript SSR fallback (comments/livechat only).
-        $noscript = '';
-        if ($style['noscript']) {
-            $tenantIdEncoded = rawurlencode($tenantId);
-            $urlIdEncoded = rawurlencode($urlId);
-            $urlEncoded = rawurlencode($pageUrl);
-            $ssrUrl = "{$siteUrl}/ssr/comments?tenantId={$tenantIdEncoded}&urlId={$urlIdEncoded}&url={$urlEncoded}";
-            if (isset($config['sso'])) {
-                $ssrUrl .= '&sso=' . rawurlencode(json_encode($config['sso']));
-            }
-            $ssrUrlEscaped = htmlspecialchars($ssrUrl, ENT_QUOTES, 'UTF-8');
-
-            $noscript = <<<HTML
-<noscript>
-    <iframe
-        src="{$ssrUrlEscaped}"
-        horizontalscrolling="no"
-        allowtransparency="true"
-        frameborder="0"
-        title="FastComments"
-        width="100%"
-        height="1500px"
-        style="width: 1px !important; min-width: 100% !important; border: none !important; overflow: hidden !important;"
-    ></iframe>
-</noscript>
-HTML;
-        }
-
-        return $scripts . $widgetHtml . $initJs . "\n" . $noscript;
-    }
-
-    /**
-     * Build the comment-count badge for a list-view teaser, plus the bulk-count
-     * script the first time it is needed this request.
-     */
-    private function buildCountHtml(string $tenantId, int $itemId): string
-    {
-        $urlId = 'joomla-article-' . $itemId;
-        $urlIdEscaped = htmlspecialchars($urlId, ENT_QUOTES, 'UTF-8');
-        $span = '<span class="fast-comments-count" data-fast-comments-url-id="' . $urlIdEscaped . '"></span>';
-
-        if ($this->bulkCountLoaded) {
-            return $span;
-        }
-        $this->bulkCountLoaded = true;
-
-        $cdnUrl = rtrim($this->params->get('cdn_url', 'https://cdn.fastcomments.com'), '/');
-        $cdnUrlEscaped = htmlspecialchars($cdnUrl, ENT_QUOTES, 'UTF-8');
-        $tenantJs = json_encode($tenantId);
-
-        $script = '<script>window.FastCommentsBulkCountConfig = window.FastCommentsBulkCountConfig || { tenantId: ' . $tenantJs . ' };</script>'
-            . '<script defer src="' . $cdnUrlEscaped . '/js/embed-widget-comment-count-bulk.min.js"></script>';
-
-        return $span . $script;
-    }
-
-    /**
-     * Map a commenting style to its CDN scripts, init globals and mount modes.
-     *
-     * Each step's mode is one of: 'widget' (#fastcomments-widget), 'content'
-     * (article container) or 'images' (each <img> in the article container).
-     *
-     * @return array{steps: array<int, array{script: string, fn: string, mode: string}>, hasWidget: bool, noscript: bool}
-     */
-    private function getStyleDefinition(string $commentStyle): array
-    {
-        switch ($commentStyle) {
-            case 'livechat':
-                return [
-                    'steps'     => [['script' => 'embed-live-chat.min.js', 'fn' => 'FastCommentsLiveChat', 'mode' => 'widget']],
-                    'hasWidget' => true,
-                    'noscript'  => true,
-                ];
-            case 'collabchat':
-                return [
-                    'steps'     => [['script' => 'embed-collab-chat.min.js', 'fn' => 'FastCommentsCollabChat', 'mode' => 'content']],
-                    'hasWidget' => false,
-                    'noscript'  => false,
-                ];
-            case 'imagechat':
-                return [
-                    'steps'     => [['script' => 'embed-image-chat.min.js', 'fn' => 'FastCommentsImageChat', 'mode' => 'images']],
-                    'hasWidget' => false,
-                    'noscript'  => false,
-                ];
-            case 'collabchat_comments':
-                return [
-                    'steps'     => [
-                        ['script' => 'embed-collab-chat.min.js', 'fn' => 'FastCommentsCollabChat', 'mode' => 'content'],
-                        ['script' => 'embed-v2.min.js', 'fn' => 'FastCommentsUI', 'mode' => 'widget'],
-                    ],
-                    'hasWidget' => true,
-                    'noscript'  => true,
-                ];
-            case 'comments':
-            default:
-                return [
-                    'steps'     => [['script' => 'embed-v2.min.js', 'fn' => 'FastCommentsUI', 'mode' => 'widget']],
-                    'hasWidget' => true,
-                    'noscript'  => true,
-                ];
-        }
-    }
-
-    /**
-     * Build Secure SSO config using HMAC-SHA256.
-     */
-    private function buildSecureSso(User $user, bool $isLoggedIn, string $loginUrl, string $logoutUrl): array
-    {
-        $apiSecret = $this->params->get('api_secret', '');
-        $timestamp = time() * 1000;
-
-        $result = [
-            'timestamp' => $timestamp,
-            'loginURL'  => $loginUrl,
-            'logoutURL' => $logoutUrl,
-        ];
-
-        if ($isLoggedIn && !empty($apiSecret)) {
-            $ssoUser = [
-                'id'                   => (string) $user->id,
-                'email'                => $user->email,
-                'username'             => $user->name,
-                'isAdmin'              => $user->authorise('core.admin'),
-                'optedInNotifications' => true,
-            ];
-
-            $avatarUrl = $this->getGravatarUrl($user->email);
-            if (!empty($avatarUrl)) {
-                $ssoUser['avatar'] = $avatarUrl;
-            }
-
-            $userDataJsonBase64 = base64_encode(json_encode($ssoUser));
-            $verificationHash = hash_hmac('sha256', $timestamp . $userDataJsonBase64, $apiSecret);
-
-            $result['userDataJSONBase64'] = $userDataJsonBase64;
-            $result['verificationHash'] = $verificationHash;
-        }
-
-        return $result;
-    }
-
-    /**
-     * Build Simple SSO config (client-side user data, no HMAC).
-     */
-    private function buildSimpleSso(User $user, bool $isLoggedIn, string $loginUrl): array
-    {
-        if (!$isLoggedIn) {
-            return [
-                'loginURL' => $loginUrl,
-            ];
-        }
-
-        $sso = [
-            'username' => $user->name,
-            'email'    => $user->email,
-        ];
-
-        $avatarUrl = $this->getGravatarUrl($user->email);
-        if (!empty($avatarUrl)) {
-            $sso['avatar'] = $avatarUrl;
-        }
-
-        return $sso;
-    }
-
-    /**
-     * Get Gravatar URL for an email address.
-     */
-    private function getGravatarUrl(string $email): string
-    {
-        if (empty($email)) {
-            return '';
-        }
-
-        $hash = md5(strtolower(trim($email)));
-        return 'https://www.gravatar.com/avatar/' . $hash . '?s=95&d=mm';
+        return \is_string($attribs) && $attribs !== '' ? (new Registry($attribs))->toArray() : [];
     }
 }

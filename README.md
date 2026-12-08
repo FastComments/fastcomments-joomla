@@ -1,116 +1,188 @@
 # FastComments for Joomla
 
-[![Joomla 4.2+](https://img.shields.io/badge/Joomla-4.2%2B-blue)](https://www.joomla.org/)
-[![License: GPL v2+](https://img.shields.io/badge/License-GPLv2%2B-blue.svg)](https://www.gnu.org/licenses/gpl-2.0)
+[![CI](https://github.com/FastComments/fastcomments-joomla/actions/workflows/ci.yml/badge.svg)](https://github.com/FastComments/fastcomments-joomla/actions/workflows/ci.yml)
+[![Joomla 5 and 6](https://img.shields.io/badge/Joomla-5%20%7C%206-blue)](https://www.joomla.org/)
+[![License: GPL v2+](https://img.shields.io/badge/License-GPLv2%2B-blue.svg)](LICENSE)
 
-Add threaded commenting, collaborative/inline chat, and live chat to your Joomla articles with [FastComments](https://fastcomments.com).
+Add real-time commenting, live chat, collaborative chat and image chat to your Joomla site with [FastComments](https://fastcomments.com).
 
-This package installs a **content plugin** (the comment widget) plus three **site modules** (Recent Comments, Recent Discussions, Top Pages).
+The package installs:
+
+- **Content - FastComments**, a plugin that adds the comment widget to articles and comment counts to article lists
+- **FastComments - Widget**, a module that places comments, live chat, collab chat or image chat on any page
+- **FastComments - Recent Comments**, **Recent Discussions** and **Top Pages** modules
+- a shared library the plugin and modules use
 
 ## Features
 
-- Threaded comments with @mentions, upvoting/downvoting, and reply chains
-- Rich text editor: bold, italic, underline, strikethrough, code blocks, links, images, and GIFs
-- Five commenting styles: comments, collab chat, collab chat + comments, live chat, and image chat
-- Collaborative chat: select text on any article to start an inline discussion anchored to that content
-- Image chat: comment threads anchored to individual images in an article
-- Comment counts next to article titles in category, blog, and featured list views
-- Sidebar modules: Recent Comments, Recent Discussions, and Top Pages
-- Online presence indicator showing who is currently viewing the page
-- Secure SSO (HMAC-SHA256) and Simple SSO for seamless Joomla login integration
-- Joomla Super Users are passed to FastComments as administrators (with Secure SSO)
-- Real-time updates: new comments appear instantly without page refresh
-- Notification bell with unread badge: users can subscribe to all new comments on a page
-- EU CDN option for GDPR-friendly deployments
-- Noscript SSR fallback for search engine indexing
+- Threaded comments with @mentions, voting, rich text, images and GIFs, updating in real time
+- Five commenting styles: Comments, Live Chat, Collab Chat (discussions on selected text), Collab Chat + Comments, and Image Chat
+- Secure SSO (HMAC-SHA256) or Simple SSO, so Joomla users comment under their Joomla account; Super Users become FastComments admins
+- Per-article and per-category control, a custom thread identifier per article, and a viewing access level
+- Comment counts in category, blog, featured and archive views
+- Page titles and URLs kept in sync with your articles, and comments removed when an article is deleted
+- Email to an article's author when a new comment is approved
+- United States or European Union data region
+- Server-rendered comments for visitors and crawlers without JavaScript
+- Works with a strict Content Security Policy: scripts load through Joomla's Web Asset Manager, with no inline scripts
+- Automatic updates from the Joomla update manager
 
 ## Requirements
 
-- Joomla 4.2 or later (including Joomla 5.x). The comment plugin alone works on Joomla 4.0+, but the bundled modules require 4.2.
-- PHP 7.4+ (Joomla 5 requires PHP 8.1+)
-- A [FastComments](https://fastcomments.com) account (Tenant ID required; API Secret required for Secure SSO). Free trial allows testing the plugin. Plans start at $0.99/mo.
+- Joomla 5.0 or later, including Joomla 6
+- PHP 8.1 or later
+- A [FastComments](https://fastcomments.com) account. Plans start at $0.99/mo, and you can try it free.
 
 ## Installation
 
-1. Download or build `pkg_fastcomments.zip` (see [Building from source](#building-from-source)).
-2. Log in to your Joomla administrator panel.
-3. Go to **System > Install > Extensions** and upload the package ZIP.
-4. Go to **System > Manage > Plugins**, search for "FastComments", and enable the plugin.
-5. Click the plugin name to configure it (Tenant ID, and API Secret for Secure SSO).
+1. Download `pkg_fastcomments-<version>.zip` from the [latest release](https://github.com/FastComments/fastcomments-joomla/releases/latest).
+2. In the Joomla administrator, go to **System > Install > Extensions** and upload the ZIP.
+3. Follow the link in the confirmation message to the plugin's settings, or go to **System > Manage > Plugins** and open **Content - FastComments**. The plugin is enabled on install.
+4. Enter your **Tenant ID**. It is under [Settings > API/SSO](https://fastcomments.com/auth/my-account/api) in your FastComments account ([EU accounts](https://eu.fastcomments.com/auth/my-account/api)).
 
-## Configuration
+Comments now appear below every article, and visitors comment as guests or with a FastComments account. To sign Joomla users in to the comments, also enter your **API Secret** from the same page and set **SSO Mode** to **Secure** on the Single Sign-On tab. The API Secret also turns on page sync and email notifications. New versions show up under **System > Update > Extensions**.
 
-In the plugin settings (**System > Manage > Plugins > FastComments**):
+## Plugin settings
+
+**System > Manage > Plugins > Content - FastComments**
+
+### FastComments tab
 
 | Setting | Description |
 |---|---|
-| **Tenant ID** | Your FastComments Tenant ID (found in your FastComments dashboard). |
-| **API Secret** | Your FastComments API Secret. Required when using Secure SSO. |
-| **SSO Mode** | Choose Secure, Simple, or None (see [SSO Modes](#sso-modes) below). |
-| **Commenting Style** | Select from five modes (see [Commenting Styles](#commenting-styles) below). |
-| **Show Comment Counts in Listings** | Show a comment count next to each article title in list views. |
-| **CDN URL** | Defaults to `https://cdn.fastcomments.com`. Change to an EU CDN endpoint if needed. |
-| **Site URL** | Defaults to `https://fastcomments.com`. Change to an EU site endpoint if needed. Used for the noscript SSR fallback. |
+| **Tenant ID** | Your FastComments Tenant ID. The modules use it too, unless a module sets its own. |
+| **API Secret** | Needed for Secure SSO, page sync and email notifications. |
+| **Data Region** | **United States** for accounts at fastcomments.com, **European Union** for accounts at eu.fastcomments.com. **Custom** shows CDN URL and Site URL fields for a dedicated deployment. |
+| **Commenting Style** | See [Commenting styles](#commenting-styles). |
+| **Comment Counts in Listings** | Shows each article's comment count in category, blog, featured and archive views. |
 
-## Commenting Styles
+### Where to Show tab
+
+| Setting | Description |
+|---|---|
+| **Who Sees Comments** | The viewing access level a visitor needs to see comments and counts. Public by default. Use this rather than the plugin's own **Access** setting, which should stay Public, because FastComments webhooks arrive as a guest. |
+| **Categories** | All categories, only the selected ones, or all except the selected ones. Subcategories are not included automatically. |
+
+Each article can override these rules: open it in the article editor and use its **FastComments** tab.
+
+| Article option | Description |
+|---|---|
+| **Comments** | **Use plugin settings**, **Show** or **Hide**. |
+| **Thread Identifier** | Empty uses `joomla-article-<id>`. Set it to keep an existing thread, such as one imported from another comment system, or to share one thread between articles. |
+
+### Single Sign-On tab
+
+| Setting | Description |
+|---|---|
+| **SSO Mode** | **None** (the default) lets visitors comment as guests or with a FastComments account. **Secure** signs the user's identity with your API Secret, and is the recommended choice once the secret is set; until then it works as None, so comments are never blocked by a login prompt. **Simple** passes the user's name, email and avatar unsigned. |
+| **Commenter Name** | Show the Joomla **Name** or the **Username**. |
+| **Gravatar Avatars** | Use each user's Gravatar. The Gravatar URL contains a hash of the user's email address. |
+
+With SSO, the widget's login and logout links go to Joomla's login page and logout task and bring the user back to the article.
+
+### Sync and Notifications tab
+
+| Setting | Description |
+|---|---|
+| **Sync Pages** | When an article is saved, update its title and URL in FastComments. When an article is deleted (emptied from the trash), delete its comments in FastComments, unless another article shares its thread through a Thread Identifier. On by default; needs the API Secret. |
+| **Email Authors** | Email an article's author when a new comment is approved on it. Needs the API Secret and the webhook below. |
+
+To set up the webhook, go to **Settings > Webhooks** in your FastComments account and add a webhook for new and updated comments with this URL, using your site's address:
+
+```
+https://example.com/index.php?option=com_ajax&group=content&plugin=fastcomments&format=raw
+```
+
+The plugin checks each request's HMAC signature against your API Secret and answers unsigned requests with 403. Each comment emails the author once. Comments waiting for moderation email when they are approved, if that happens within a day of posting, and spam and the author's own comments never email.
+
+## Commenting styles
 
 | Style | Behavior |
 |---|---|
-| **Comments** | A comment widget is rendered below the article with threaded replies, @mentions, and the notification bell. |
-| **Collab Chat** | Users select text to start an inline discussion anchored to the content. Shows online users. No bottom widget. |
-| **Collab Chat + Comments** | Both inline discussions and the comment widget below the content. |
+| **Comments** | Threaded comments below the article, with the notification bell and online presence. |
 | **Live Chat** | A real-time chat room below the article. |
-| **Image Chat** | Comment threads anchored to individual images in the article. |
+| **Collab Chat** | Readers select text in the article to start a discussion anchored to it. |
+| **Collab Chat + Comments** | Both. |
+| **Image Chat** | Discussions anchored to points on the article's images. |
 
 ## Modules
 
-The package installs three optional site modules. Add them under **Content > Site Modules > New** and place them in any template position:
+Add modules under **Content > Site Modules > New**, then choose a position, and use **Menu Assignment** and **Access** to choose where and for whom they show.
 
-- **FastComments: Recent Comments** - the most recent comments across your site (configurable count).
-- **FastComments: Recent Discussions** - pages with the most recent discussion activity (configurable count).
-- **FastComments: Top Pages** - your most-commented pages.
+- **FastComments - Widget** places comments, live chat, collab chat or image chat on any page, such as a contact page, a category page or a third-party component. Without a **Thread Identifier** each page gets its own thread: an article's page uses the article's thread, other pages use their URL. With one, every page the module shows on shares that thread, for example a site-wide live chat. For Collab Chat and Image Chat, **Content Selector** picks the element to attach to. A different widget on the same thread is fine, such as a live chat beside the plugin's comments, but the module never mounts a widget the page already has for that thread: Comments, or Collab Chat + Comments, on an article where the plugin shows comments render nothing.
+- **FastComments - Recent Comments** shows the latest comments across your site.
+- **FastComments - Recent Discussions** shows the pages with the latest discussion activity.
+- **FastComments - Top Pages** shows your most-commented pages.
 
-Each module carries its own Tenant ID and CDN URL, so it works on any page.
+The modules use the plugin's Tenant ID, region and SSO settings. Recent Comments, Recent Discussions and Top Pages can set their own Tenant ID.
 
-## SSO Modes
+## Changing the SSO user data
 
-| Mode | How it works |
-|---|---|
-| **Secure** (recommended) | User identity is signed server-side with HMAC-SHA256 using your API Secret. Joomla Super Users are passed as administrators. User avatars (via Gravatar), names, and email addresses are passed securely. |
-| **Simple** | User data (name, email, avatar) is passed client-side without a signature. Quick to set up but less secure. |
-| **None** | No SSO: users comment anonymously. |
+Before the user data is signed, the plugin dispatches the `onFastCommentsUserData` event. A plugin in any group that is loaded on the page, or a plugin in the `fastcomments` group, can change it. For example, to show a label on staff comments and make Managers moderators:
 
-## EU Data Residency
+```php
+use Joomla\Event\Event;
+use Joomla\Event\SubscriberInterface;
 
-For GDPR-compliant EU hosting, update the **CDN URL** and **Site URL** in the plugin settings (and each module's **CDN URL**) to point to the EU endpoints provided by FastComments.
+final class StaffLabels extends \Joomla\CMS\Plugin\CMSPlugin implements SubscriberInterface
+{
+    public static function getSubscribedEvents(): array
+    {
+        return ['onFastCommentsUserData' => 'onFastCommentsUserData'];
+    }
+
+    public function onFastCommentsUserData(Event $event): void
+    {
+        /** @var \Joomla\CMS\User\User $user */
+        $user = $event->getArgument('subject');
+        $data = $event->getArgument('userData');
+
+        if (\in_array(6, $user->getAuthorisedGroups(), true)) {
+            $data['displayLabel'] = 'Staff';
+            $data['isModerator']  = true;
+        }
+
+        $event->setArgument('userData', $data);
+    }
+}
+```
+
+The `mode` argument is `secure` or `simple`. In Simple mode only `username`, `email` and `avatar` are used.
 
 ## Building from source
 
-The repository is organized as one folder per extension under `extensions/`, assembled into a single installable package by a Node build script.
-
 ```
-node packaging/build.mjs
+npm run build
 ```
 
-This writes to `dist/`:
-
-- `pkg_fastcomments-<version>.zip` and `pkg_fastcomments.zip` - the installable package (plugin + modules)
-- `plg_content_fastcomments-<version>.zip` - the content plugin, installable on its own
-- `mod_fastcomments_*-<version>.zip` - each module, installable on its own
-
-The version is read from `packaging/pkg_fastcomments.xml` (single source of truth).
+writes `dist/pkg_fastcomments-<version>.zip`, plus `dist/pkg_fastcomments.zip` for the test stack and `dist/pkg_fastcomments-update.xml` for the update server. The version is set in `package.json` only; the build writes it into every manifest.
 
 ## Testing
 
-A throwaway Joomla 5 + MariaDB environment is provided under `test/`:
+Unit tests cover the library's settings, SSO signing, webhook signatures, notification rules and thread rules:
 
 ```
-node packaging/build.mjs
-docker compose -f test/docker-compose.yml up -d
+composer install
+vendor/bin/phpunit
 ```
 
-See `test/README.md` for the full verification checklist.
+Integration tests boot Joomla, MariaDB, Mailpit and a mock FastComments API in Docker, install the built package, seed content and test the site over HTTP: the widget, counts, per-article and category rules, SSO login and logout, the modules, the webhook and its emails, and page sync from the article editor.
+
+```
+npm run build
+node test/run-integration.mjs                                         # Joomla 5.4
+JOOMLA_IMAGE=joomla:6.2-php8.4-apache node test/run-integration.mjs   # Joomla 6.2
+```
+
+See [test/README.md](test/README.md). CI runs both suites on every push, against Joomla 5.0, 5.4 and 6.2.
+
+## Releasing
+
+1. Set the version in `package.json` and add a section to `CHANGELOG.md`.
+2. Commit, then push a tag such as `v1.1.0`.
+
+The Release workflow builds and tests the package, then publishes a GitHub release with the ZIP and the update manifest. Installed sites read the manifest from `https://github.com/FastComments/fastcomments-joomla/releases/latest/download/pkg_fastcomments-update.xml`.
 
 ## License
 
-This plugin is licensed under the [GNU General Public License v2 or later](https://www.gnu.org/licenses/gpl-2.0.html).
+GNU General Public License v2 or later. See [LICENSE](LICENSE).

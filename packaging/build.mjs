@@ -1,26 +1,23 @@
 #!/usr/bin/env node
 
 /**
- * Build script for the FastComments Joomla package.
+ * Builds the FastComments Joomla package.
  *
- * Produces, in dist/:
- *   - plg_content_fastcomments-<ver>.zip           (individually installable)
- *   - mod_fastcomments_recent_comments-<ver>.zip
- *   - mod_fastcomments_recent_discussions-<ver>.zip
- *   - mod_fastcomments_top_pages-<ver>.zip
- *   - pkg_fastcomments-<ver>.zip                    (the single installable package)
+ * Writes to dist/:
+ *   - pkg_fastcomments-<version>.zip   the installable package (library, plugin, modules)
+ *   - pkg_fastcomments.zip             the same, under a fixed name for the Docker test stack
+ *   - pkg_fastcomments-update.xml      the Joomla update server manifest for this release
  *
- * The package zip contains the unversioned sub-zips under packages/ plus the
- * package manifest, so the <file> entries in pkg_fastcomments.xml stay stable
- * across releases. The version is read from pkg_fastcomments.xml (single source
- * of truth).
+ * The version comes from package.json, the only place it is written down: every
+ * manifest carries @VERSION@ and @DATE@ placeholders that are filled in here.
  *
- * Uses the system `zip` binary so there are no npm dependencies.
+ * Uses the system `zip` binary, so there are no npm dependencies.
  */
 
-import { readFileSync, rmSync, mkdirSync, cpSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { join, dirname } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -28,94 +25,135 @@ const root = join(here, '..');
 const extDir = join(root, 'extensions');
 const distDir = join(root, 'dist');
 const stagingDir = join(distDir, '.staging');
-const packagesStaging = join(stagingDir, 'packages');
 
-const pkgManifest = join(here, 'pkg_fastcomments.xml');
-const pkgScript = join(here, 'pkg_script.php');
+const REPO = 'FastComments/fastcomments-joomla';
+const STAMPED_EXTENSIONS = new Set(['.xml', '.json']);
+
+// Installed in this order, so the library exists before anything that uses it.
+const EXTENSIONS = [
+    { dir: 'lib_fastcomments', manifest: '<file type="library" id="fastcomments">lib_fastcomments.zip</file>' },
+    { dir: 'plg_content_fastcomments', manifest: '<file type="plugin" id="fastcomments" group="content">plg_content_fastcomments.zip</file>' },
+    { dir: 'mod_fastcomments', manifest: '<file type="module" id="mod_fastcomments" client="site">mod_fastcomments.zip</file>' },
+    { dir: 'mod_fastcomments_recent_comments', manifest: '<file type="module" id="mod_fastcomments_recent_comments" client="site">mod_fastcomments_recent_comments.zip</file>' },
+    { dir: 'mod_fastcomments_recent_discussions', manifest: '<file type="module" id="mod_fastcomments_recent_discussions" client="site">mod_fastcomments_recent_discussions.zip</file>' },
+    { dir: 'mod_fastcomments_top_pages', manifest: '<file type="module" id="mod_fastcomments_top_pages" client="site">mod_fastcomments_top_pages.zip</file>' },
+];
 
 function fail(msg) {
     console.error('build: ' + msg);
     process.exit(1);
 }
 
-function ensureZip() {
+function readVersion() {
+    const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    if (!/^\d+\.\d+\.\d+$/.test(version || '')) {
+        fail(`package.json version "${version}" is not MAJOR.MINOR.PATCH`);
+    }
+    return version;
+}
+
+/** Fill in @VERSION@ and @DATE@ in every manifest and asset file under dir. */
+function stamp(dir, version, date) {
+    for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) {
+            stamp(path, version, date);
+        } else if (STAMPED_EXTENSIONS.has(extname(name))) {
+            const text = readFileSync(path, 'utf8');
+            const stamped = text.replaceAll('@VERSION@', version).replaceAll('@DATE@', date);
+            if (stamped !== text) {
+                writeFileSync(path, stamped);
+            }
+        }
+    }
+}
+
+/** Zip the contents of srcDir, so its manifest sits at the zip root. */
+function zipContents(srcDir, destZip) {
+    execFileSync('zip', ['-r', '-X', '-q', destZip, '.', '-x', '*.DS_Store'], { cwd: srcDir, stdio: 'inherit' });
+}
+
+function updateManifest(version, zipName, sha512) {
+    return `<?xml version="1.0" encoding="utf-8"?>
+<updates>
+    <update>
+        <name>FastComments</name>
+        <description>FastComments for Joomla</description>
+        <element>pkg_fastcomments</element>
+        <type>package</type>
+        <version>${version}</version>
+        <client>site</client>
+        <infourl title="FastComments ${version}">https://github.com/${REPO}/releases/tag/v${version}</infourl>
+        <downloads>
+            <downloadurl type="full" format="zip">https://github.com/${REPO}/releases/download/v${version}/${zipName}</downloadurl>
+        </downloads>
+        <sha512>${sha512}</sha512>
+        <maintainer>FastComments</maintainer>
+        <maintainerurl>https://fastcomments.com</maintainerurl>
+        <targetplatform name="joomla" version="(5|6)\\..*" />
+        <php_minimum>8.1</php_minimum>
+    </update>
+</updates>
+`;
+}
+
+function main() {
     try {
         execFileSync('zip', ['-v'], { stdio: 'ignore' });
     } catch (e) {
         fail('the `zip` command is required but was not found on PATH.');
     }
-}
-
-/** Zip the CONTENTS of srcDir into destZip (manifest ends up at the zip root). */
-function zipContents(srcDir, destZip) {
-    if (existsSync(destZip)) {
-        rmSync(destZip);
-    }
-    execFileSync(
-        'zip',
-        ['-r', '-X', '-q', destZip, '.', '-x', '.DS_Store', '-x', '*/.DS_Store', '-x', '.git/*'],
-        { cwd: srcDir, stdio: 'inherit' }
-    );
-}
-
-function readVersion() {
-    const xml = readFileSync(pkgManifest, 'utf8');
-    const m = xml.match(/<version>\s*([^<]+?)\s*<\/version>/);
-    if (!m) {
-        fail('could not find <version> in pkg_fastcomments.xml');
-    }
-    return m[1].trim();
-}
-
-function main() {
-    ensureZip();
-
-    if (!existsSync(pkgManifest)) {
-        fail('missing packaging/pkg_fastcomments.xml');
-    }
 
     const version = readVersion();
+    const date = new Date().toISOString().slice(0, 10);
     console.log(`build: FastComments Joomla package v${version}`);
 
-    // Fresh dist + staging. Clear the directory's CONTENTS rather than removing
-    // the directory itself, so a live bind mount (e.g. the Docker test env) into
-    // dist/ stays valid across rebuilds.
+    // Clear dist/'s contents rather than dist/ itself, so a live bind mount
+    // (the Docker test stack) stays valid across rebuilds.
     mkdirSync(distDir, { recursive: true });
     for (const entry of readdirSync(distDir)) {
         rmSync(join(distDir, entry), { recursive: true, force: true });
     }
-    mkdirSync(packagesStaging, { recursive: true });
+    const packagesDir = join(stagingDir, 'packages');
+    mkdirSync(packagesDir, { recursive: true });
 
-    // Each extension folder -> one sub-zip (manifest at root).
-    const extensions = readdirSync(extDir).filter((name) => statSync(join(extDir, name)).isDirectory());
-    if (extensions.length === 0) {
-        fail('no extensions found under extensions/');
+    const found = readdirSync(extDir).filter((name) => statSync(join(extDir, name)).isDirectory()).sort();
+    const listed = EXTENSIONS.map((e) => e.dir).sort();
+    if (JSON.stringify(found) !== JSON.stringify(listed)) {
+        fail(`extensions/ holds [${found}] but build.mjs lists [${listed}]`);
     }
 
-    for (const name of extensions) {
-        const nestedZip = join(packagesStaging, `${name}.zip`);
-        zipContents(join(extDir, name), nestedZip);
-        // Versioned, individually installable copy.
-        cpSync(nestedZip, join(distDir, `${name}-${version}.zip`));
-        console.log(`  + ${name}`);
+    for (const { dir } of EXTENSIONS) {
+        const staged = join(stagingDir, 'src', dir);
+        cpSync(join(extDir, dir), staged, { recursive: true });
+        stamp(staged, version, date);
+        zipContents(staged, join(packagesDir, `${dir}.zip`));
+        console.log(`  + ${dir}`);
     }
 
-    // Package wrapper: manifest + install script + packages/*.zip.
-    cpSync(pkgManifest, join(stagingDir, 'pkg_fastcomments.xml'));
-    if (existsSync(pkgScript)) {
-        cpSync(pkgScript, join(stagingDir, 'pkg_script.php'));
-    }
+    const pkgDir = join(stagingDir, 'pkg');
+    cpSync(join(here, 'package'), pkgDir, { recursive: true });
+    const pkgManifest = join(pkgDir, 'pkg_fastcomments.xml');
+    writeFileSync(
+        pkgManifest,
+        readFileSync(pkgManifest, 'utf8').replace('@FILES@', EXTENSIONS.map((e) => e.manifest).join('\n        '))
+    );
+    stamp(pkgDir, version, date);
+    cpSync(packagesDir, join(pkgDir, 'packages'), { recursive: true });
 
-    const pkgZip = join(distDir, `pkg_fastcomments-${version}.zip`);
-    zipContents(stagingDir, pkgZip);
-    console.log(`  = pkg_fastcomments-${version}.zip`);
-
-    // Stable-named copy so the Docker test compose file need not track the version.
+    const zipName = `pkg_fastcomments-${version}.zip`;
+    const pkgZip = join(distDir, zipName);
+    zipContents(pkgDir, pkgZip);
     cpSync(pkgZip, join(distDir, 'pkg_fastcomments.zip'));
 
-    // Clean up the staging tree; leave only the final artifacts.
-    rmSync(stagingDir, { recursive: true, force: true });
+    const sha512 = createHash('sha512').update(readFileSync(pkgZip)).digest('hex');
+    writeFileSync(join(distDir, 'pkg_fastcomments-update.xml'), updateManifest(version, zipName, sha512));
 
+    rmSync(stagingDir, { recursive: true, force: true });
+    if (!existsSync(pkgZip)) {
+        fail('package zip was not written');
+    }
+    console.log(`  = ${zipName}`);
     console.log(`build: done -> ${distDir}`);
 }
 

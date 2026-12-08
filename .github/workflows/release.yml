@@ -1,0 +1,38 @@
+name: Release
+
+# Push a tag like v1.1.0 (matching package.json) to publish the package. The
+# release carries pkg_fastcomments-update.xml, which installed sites read through
+# the update server URL .../releases/latest/download/pkg_fastcomments-update.xml.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the tag matches package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME does not match package.json $version"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - run: node packaging/build.mjs
+      - run: node test/run-integration.mjs --down
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node packaging/release-notes.mjs "$VERSION" > notes.md
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/pkg_fastcomments-$VERSION.zip" \
+            dist/pkg_fastcomments-update.xml \
+            --title "FastComments for Joomla $VERSION" \
+            --notes-file notes.md

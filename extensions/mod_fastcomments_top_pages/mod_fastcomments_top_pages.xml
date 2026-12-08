@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<extension type="module" client="site" method="upgrade" version="1.0.0">
+<extension type="module" client="site" method="upgrade">
     <name>MOD_FASTCOMMENTS_TOP_PAGES</name>
     <author>FastComments</author>
-    <creationDate>2026-07</creationDate>
+    <creationDate>@DATE@</creationDate>
     <copyright>(C) 2026 FastComments. All rights reserved.</copyright>
     <license>GNU General Public License version 2 or later</license>
     <authorEmail>support@fastcomments.com</authorEmail>
     <authorUrl>https://fastcomments.com</authorUrl>
-    <version>1.0.0</version>
+    <version>@VERSION@</version>
     <description>MOD_FASTCOMMENTS_TOP_PAGES_XML_DESCRIPTION</description>
     <namespace path="src">FastComments\Module\TopPages</namespace>
 
@@ -29,13 +29,42 @@
                        type="text"
                        label="MOD_FASTCOMMENTS_TOP_PAGES_TENANT_ID_LABEL"
                        description="MOD_FASTCOMMENTS_TOP_PAGES_TENANT_ID_DESC"
-                       required="true" />
+                       filter="string" />
+            </fieldset>
+            <fieldset name="advanced">
+                <field name="layout"
+                       type="modulelayout"
+                       label="JFIELD_ALT_LAYOUT_LABEL"
+                       class="form-select"
+                       validate="moduleLayout" />
 
-                <field name="cdn_url"
-                       type="url"
-                       label="MOD_FASTCOMMENTS_TOP_PAGES_CDN_URL_LABEL"
-                       description="MOD_FASTCOMMENTS_TOP_PAGES_CDN_URL_DESC"
-                       default="https://cdn.fastcomments.com" />
+                <field name="moduleclass_sfx"
+                       type="textarea"
+                       label="COM_MODULES_FIELD_MODULECLASS_SFX_LABEL"
+                       rows="3"
+                       validate="CssIdentifier" />
+
+                <field name="cache"
+                       type="list"
+                       label="COM_MODULES_FIELD_CACHING_LABEL"
+                       default="1"
+                       filter="integer"
+                       validate="options">
+                    <option value="1">JGLOBAL_USE_GLOBAL</option>
+                    <option value="0">COM_MODULES_FIELD_VALUE_NOCACHING</option>
+                </field>
+
+                <field name="cache_time"
+                       type="number"
+                       label="COM_MODULES_FIELD_CACHE_TIME_LABEL"
+                       default="900"
+                       filter="integer" />
+
+                <field name="cachemode"
+                       type="hidden"
+                       default="static">
+                    <option value="static"></option>
+                </field>
             </fieldset>
         </fields>
     </config>

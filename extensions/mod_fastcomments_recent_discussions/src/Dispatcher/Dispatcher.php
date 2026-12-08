@@ -24,7 +24,7 @@ final class Dispatcher extends AbstractModuleDispatcher implements HelperFactory
 
         $data['widget'] = $this->getHelperFactory()
             ->getHelper('RecentDiscussionsHelper')
-            ->getWidgetData($data['params'], $this->getApplication());
+            ->getWidgetHtml($data['params'], $this->getApplication());
 
         return $data;
     }
