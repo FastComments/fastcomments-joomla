@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension type="module" client="site" method="upgrade" version="1.0.0">
+    <name>MOD_FASTCOMMENTS_RECENT_COMMENTS</name>
+    <author>FastComments</author>
+    <creationDate>2026-07</creationDate>
+    <copyright>(C) 2026 FastComments. All rights reserved.</copyright>
+    <license>GNU General Public License version 2 or later</license>
+    <authorEmail>support@fastcomments.com</authorEmail>
+    <authorUrl>https://fastcomments.com</authorUrl>
+    <version>1.0.0</version>
+    <description>MOD_FASTCOMMENTS_RECENT_COMMENTS_XML_DESCRIPTION</description>
+    <namespace path="src">FastComments\Module\RecentComments</namespace>
+
+    <files>
+        <folder module="mod_fastcomments_recent_comments">services</folder>
+        <folder>src</folder>
+        <folder>tmpl</folder>
+    </files>
+
+    <languages folder="language">
+        <language tag="en-GB">en-GB/mod_fastcomments_recent_comments.ini</language>
+        <language tag="en-GB">en-GB/mod_fastcomments_recent_comments.sys.ini</language>
+    </languages>
+
+    <config>
+        <fields name="params">
+            <fieldset name="basic">
+                <field name="tenant_id"
+                       type="text"
+                       label="MOD_FASTCOMMENTS_RECENT_COMMENTS_TENANT_ID_LABEL"
+                       description="MOD_FASTCOMMENTS_RECENT_COMMENTS_TENANT_ID_DESC"
+                       required="true" />
+
+                <field name="count"
+                       type="number"
+                       label="MOD_FASTCOMMENTS_RECENT_COMMENTS_COUNT_LABEL"
+                       description="MOD_FASTCOMMENTS_RECENT_COMMENTS_COUNT_DESC"
+                       default="5"
+                       min="1"
+                       max="50"
+                       filter="integer" />
+
+                <field name="cdn_url"
+                       type="url"
+                       label="MOD_FASTCOMMENTS_RECENT_COMMENTS_CDN_URL_LABEL"
+                       description="MOD_FASTCOMMENTS_RECENT_COMMENTS_CDN_URL_DESC"
+                       default="https://cdn.fastcomments.com" />
+            </fieldset>
+        </fields>
+    </config>
+</extension>

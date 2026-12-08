@@ -1,0 +1,11 @@
+{
+  "name": "fastcomments-joomla",
+  "version": "1.0.0",
+  "description": "Build tooling for the FastComments Joomla package (plugin + modules).",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node packaging/build.mjs"
+  },
+  "license": "GPL-2.0-or-later"
+}

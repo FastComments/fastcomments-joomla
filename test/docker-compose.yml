@@ -1,0 +1,55 @@
+# Throwaway Joomla 5 environment for testing the FastComments package.
+#
+#   1. From the repo root: node packaging/build.mjs   (produces dist/pkg_fastcomments.zip)
+#   2. docker compose -f test/docker-compose.yml up -d
+#   3. Open http://localhost:8080  (admin: http://localhost:8080/administrator)
+#
+# The package auto-installs on FIRST boot via JOOMLA_EXTENSIONS_PATHS. To retest a
+# rebuilt package, either reinstall inside the container (see test/README.md) or
+# reset the environment with:  docker compose -f test/docker-compose.yml down -v
+
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: rootpw
+      MARIADB_DATABASE: joomla
+      MARIADB_USER: joomla
+      MARIADB_PASSWORD: joomlapw
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  joomla:
+    image: joomla:5-php8.3-apache
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8087:80"
+    environment:
+      JOOMLA_DB_HOST: db
+      JOOMLA_DB_USER: joomla
+      JOOMLA_DB_PASSWORD: joomlapw
+      JOOMLA_DB_NAME: joomla
+      # Setting these makes the official image run the unattended install and
+      # skip the interactive web wizard.
+      JOOMLA_SITE_NAME: "FastComments Test"
+      JOOMLA_ADMIN_USER: "Administrator"
+      JOOMLA_ADMIN_USERNAME: admin
+      JOOMLA_ADMIN_PASSWORD: AdminPass123456
+      JOOMLA_ADMIN_EMAIL: admin@example.com
+      # Auto-install the built package on first boot (semicolon-separated paths).
+      JOOMLA_EXTENSIONS_PATHS: "/opt/extensions/pkg_fastcomments.zip"
+    volumes:
+      - joomla-data:/var/www/html
+      # Mount the build output read-only so the container can install the package.
+      - ../dist:/opt/extensions:ro
+
+volumes:
+  db-data:
+  joomla-data:

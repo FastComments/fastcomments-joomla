@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension method="upgrade" type="plugin" group="content" version="1.0.0">
+    <name>plg_content_fastcomments</name>
+    <author>FastComments</author>
+    <creationDate>2026-03-07</creationDate>
+    <copyright>(C) 2026 FastComments. All rights reserved.</copyright>
+    <license>GNU General Public License version 2 or later</license>
+    <authorEmail>support@fastcomments.com</authorEmail>
+    <authorUrl>https://fastcomments.com</authorUrl>
+    <version>1.0.0</version>
+    <description>PLG_CONTENT_FASTCOMMENTS_DESCRIPTION</description>
+    <namespace path="src">FastComments\Plugin\Content\FastComments</namespace>
+
+    <files>
+        <folder plugin="fastcomments">services</folder>
+        <folder>src</folder>
+    </files>
+
+    <languages folder="language">
+        <language tag="en-GB">en-GB/plg_content_fastcomments.ini</language>
+        <language tag="en-GB">en-GB/plg_content_fastcomments.sys.ini</language>
+    </languages>
+
+    <config>
+        <fields name="params">
+            <fieldset name="basic" label="PLG_CONTENT_FASTCOMMENTS_FIELDSET_LABEL"
+                      description="PLG_CONTENT_FASTCOMMENTS_FIELDSET_DESC">
+
+                <field name="tenant_id"
+                       type="text"
+                       label="PLG_CONTENT_FASTCOMMENTS_TENANT_ID_LABEL"
+                       description="PLG_CONTENT_FASTCOMMENTS_TENANT_ID_DESC"
+                       required="true" />
+
+                <field name="api_secret"
+                       type="password"
+                       label="PLG_CONTENT_FASTCOMMENTS_API_SECRET_LABEL"
+                       description="PLG_CONTENT_FASTCOMMENTS_API_SECRET_DESC"
+                       filter="raw" />
+
+                <field name="sso_mode"
+                       type="list"
+                       label="PLG_CONTENT_FASTCOMMENTS_SSO_MODE_LABEL"
+                       description="PLG_CONTENT_FASTCOMMENTS_SSO_MODE_DESC"
+                       default="secure">
+                    <option value="secure">PLG_CONTENT_FASTCOMMENTS_SSO_MODE_SECURE</option>
+                    <option value="simple">PLG_CONTENT_FASTCOMMENTS_SSO_MODE_SIMPLE</option>
+                    <option value="none">PLG_CONTENT_FASTCOMMENTS_SSO_MODE_NONE</option>
+                </field>
+
+                <field name="comment_style"
+                       type="list"
+                       label="PLG_CONTENT_FASTCOMMENTS_COMMENT_STYLE_LABEL"
+                       description="PLG_CONTENT_FASTCOMMENTS_COMMENT_STYLE_DESC"
+                       default="comments">
+                    <option value="comments">PLG_CONTENT_FASTCOMMENTS_COMMENT_STYLE_COMMENTS</option>
+                    <option value="collabchat_comments">PLG_CONTENT_FASTCOMMENTS_COMMENT_STYLE_COLLABCHAT_COMMENTS</option>
+                    <option value="collabchat">PLG_CONTENT_FASTCOMMENTS_COMMENT_STYLE_COLLABCHAT</option>
+                    <option value="livechat">PLG_CONTENT_FASTCOMMENTS_COMMENT_STYLE_LIVECHAT</option>
+                    <option value="imagechat">PLG_CONTENT_FASTCOMMENTS_COMMENT_STYLE_IMAGECHAT</option>
+                </field>
+
+                <field name="show_counts"
+                       type="radio"
+                       layout="joomla.form.field.radio.switcher"
+                       label="PLG_CONTENT_FASTCOMMENTS_SHOW_COUNTS_LABEL"
+                       description="PLG_CONTENT_FASTCOMMENTS_SHOW_COUNTS_DESC"
+                       default="0"
+                       filter="integer">
+                    <option value="1">JYES</option>
+                    <option value="0">JNO</option>
+                </field>
+
+                <field name="cdn_url"
+                       type="url"
+                       label="PLG_CONTENT_FASTCOMMENTS_CDN_URL_LABEL"
+                       description="PLG_CONTENT_FASTCOMMENTS_CDN_URL_DESC"
+                       default="https://cdn.fastcomments.com" />
+
+                <field name="site_url"
+                       type="url"
+                       label="PLG_CONTENT_FASTCOMMENTS_SITE_URL_LABEL"
+                       description="PLG_CONTENT_FASTCOMMENTS_SITE_URL_DESC"
+                       default="https://fastcomments.com" />
+
+            </fieldset>
+        </fields>
+    </config>
+</extension>
