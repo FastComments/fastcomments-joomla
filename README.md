@@ -6,6 +6,8 @@
 
 Add real-time commenting, live chat, collaborative chat and image chat to your Joomla site with [FastComments](https://fastcomments.com).
 
+![Threaded comments below a Joomla article, with the signed-in Joomla user ready to comment](docs/screenshots/comments.webp)
+
 The package installs:
 
 - **Content - FastComments**, a plugin that adds the comment widget to articles and comment counts to article lists
@@ -40,6 +42,8 @@ The package installs:
 3. Follow the link in the confirmation message to the plugin's settings, or go to **System > Manage > Plugins** and open **Content - FastComments**. The plugin is enabled on install.
 4. Enter your **Tenant ID**. It is under [Settings > API/SSO](https://fastcomments.com/auth/my-account/api) in your FastComments account ([EU accounts](https://eu.fastcomments.com/auth/my-account/api)).
 
+![The plugin settings in the Joomla administrator](docs/screenshots/plugin-settings.webp)
+
 Comments now appear below every article, and visitors comment as guests or with a FastComments account. To sign Joomla users in to the comments, also enter your **API Secret** from the same page and set **SSO Mode** to **Secure** on the Single Sign-On tab. The API Secret also turns on page sync and email notifications. New versions show up under **System > Update > Extensions**.
 
 ## Plugin settings
@@ -64,6 +68,8 @@ Comments now appear below every article, and visitors comment as guests or with 
 | **Categories** | All categories, only the selected ones, or all except the selected ones. Subcategories are not included automatically. |
 
 Each article can override these rules: open it in the article editor and use its **FastComments** tab.
+
+![The FastComments tab in the Joomla article editor](docs/screenshots/article-tab.webp)
 
 | Article option | Description |
 |---|---|
@@ -105,6 +111,21 @@ The plugin checks each request's HMAC signature against your API Secret and answ
 | **Collab Chat + Comments** | Both. |
 | **Image Chat** | Discussions anchored to points on the article's images. |
 
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/collab-chat.webp" alt="Collab Chat: selecting a sentence in the article offers to start a discussion on it"></td>
+<td width="50%"><img src="docs/screenshots/image-chat.webp" alt="Image Chat: clicking a point on an article image opens a discussion there"></td>
+</tr>
+<tr>
+<td align="center">Collab Chat: select text to discuss it</td>
+<td align="center">Image Chat: click a point on an image</td>
+</tr>
+</table>
+
+With **Comment Counts in Listings** on, category, blog, featured and archive views show each article's count, loaded for the whole page in one request:
+
+<img src="docs/screenshots/comment-counts.webp" alt="A comment count on an article in a Joomla category blog" width="600">
+
 ## Modules
 
 Add modules under **Content > Site Modules > New**, then choose a position, and use **Menu Assignment** and **Access** to choose where and for whom they show.
@@ -115,6 +136,17 @@ Add modules under **Content > Site Modules > New**, then choose a position, and 
 - **FastComments - Top Pages** shows your most-commented pages.
 
 The modules use the plugin's Tenant ID, region and SSO settings. Recent Comments, Recent Discussions and Top Pages can set their own Tenant ID.
+
+<table>
+<tr>
+<td width="70%"><img src="docs/screenshots/widget-module.webp" alt="FastComments - Widget module settings, set up as a site-wide live chat"></td>
+<td width="30%"><img src="docs/screenshots/recent-comments.webp" alt="The Recent Comments module in a site sidebar"></td>
+</tr>
+<tr>
+<td align="center">Widget module set up as a site-wide live chat</td>
+<td align="center">Recent Comments in the sidebar</td>
+</tr>
+</table>
 
 ## Changing the SSO user data
 
@@ -179,9 +211,9 @@ See [test/README.md](test/README.md). CI runs both suites on every push, against
 ## Releasing
 
 1. Set the version in `package.json` and add a section to `CHANGELOG.md`.
-2. Commit, then push a tag such as `v1.1.0`.
+2. Commit, then push a tag such as `v1.0.1`, or create a release with that tag on GitHub.
 
-The Release workflow builds and tests the package, then publishes a GitHub release with the ZIP and the update manifest. Installed sites read the manifest from `https://github.com/FastComments/fastcomments-joomla/releases/latest/download/pkg_fastcomments-update.xml`.
+The Release workflow builds and tests the package, then attaches the ZIP and the update manifest to the release, creating the release if the tag was pushed without one. Installed sites read the manifest from `https://github.com/FastComments/fastcomments-joomla/releases/latest/download/pkg_fastcomments-update.xml`.
 
 ## License
 

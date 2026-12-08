@@ -3,7 +3,7 @@
 /**
  * Prints one version's section of CHANGELOG.md, for the GitHub release notes.
  *
- *   node packaging/release-notes.mjs 1.1.0
+ *   node packaging/release-notes.mjs 1.0.0
  */
 
 import { readFileSync } from 'node:fs';
@@ -20,4 +20,5 @@ if (!section) {
     process.exit(1);
 }
 
+console.log(`Install \`pkg_fastcomments-${version}.zip\` from the assets below under **System > Install > Extensions**. The Source code archives are the repository, not an installable package.\n`);
 console.log(section.slice(section.indexOf('\n') + 1).trim());

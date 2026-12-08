@@ -85,7 +85,7 @@ class Pkg_FastcommentsInstallerScript extends InstallerScript
     }
 
     /**
-     * Version 1.0.0 stored CDN and site URLs instead of a region.
+     * Builds from before the first release stored CDN and site URLs instead of a region.
      */
     private function migrateRegion(int $pluginId): void
     {
