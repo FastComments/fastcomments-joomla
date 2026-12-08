@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Joomla 4.4 support. The package now installs on Joomla 4.4, 5 and 6, and on PHP 7.4 or later; Joomla 5 and 6 still need PHP 8.1, as Joomla itself does. Every feature works the same on Joomla 4.4.
+- The package now includes the GPL license text as LICENSE.txt.
+- For Joomla 3, with K2 support, see [FastComments for Joomla 3](https://github.com/FastComments/fastcomments-joomla-legacy).
+
 ## 1.0.0
 
 First release. Requires Joomla 5.0 or later (including Joomla 6) and PHP 8.1 or later.

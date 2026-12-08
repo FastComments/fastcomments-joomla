@@ -90,8 +90,8 @@ function updateManifest(version, zipName, sha512) {
         <sha512>${sha512}</sha512>
         <maintainer>FastComments</maintainer>
         <maintainerurl>https://fastcomments.com</maintainerurl>
-        <targetplatform name="joomla" version="(5|6)\\..*" />
-        <php_minimum>8.1</php_minimum>
+        <targetplatform name="joomla" version="(4\\.4|5|6)\\..*" />
+        <php_minimum>7.4</php_minimum>
     </update>
 </updates>
 `;
@@ -140,6 +140,8 @@ function main() {
     );
     stamp(pkgDir, version, date);
     cpSync(packagesDir, join(pkgDir, 'packages'), { recursive: true });
+    // The Joomla Extensions Directory wants the GPL text inside the package.
+    cpSync(join(root, 'LICENSE'), join(pkgDir, 'LICENSE.txt'));
 
     const zipName = `pkg_fastcomments-${version}.zip`;
     const pkgZip = join(distDir, zipName);

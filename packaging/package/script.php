@@ -23,9 +23,9 @@ class Pkg_FastcommentsInstallerScript extends InstallerScript
     /**
      * The preflight check refuses older versions before anything is copied.
      */
-    protected $minimumJoomla = '5.0.0';
+    protected $minimumJoomla = '4.4.0';
 
-    protected $minimumPhp = '8.1.0';
+    protected $minimumPhp = '7.4.0';
 
     /**
      * @param  string            $type    install, update, discover_install or uninstall

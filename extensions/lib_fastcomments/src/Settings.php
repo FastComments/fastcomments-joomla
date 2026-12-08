@@ -32,10 +32,16 @@ final class Settings
     public const SSO_NONE = 'none';
 
     /**
+     * @var array<string, mixed>
+     */
+    private array $params;
+
+    /**
      * @param  array<string, mixed>  $params  Raw plugin params.
      */
-    public function __construct(private array $params)
+    public function __construct(array $params)
     {
+        $this->params = $params;
     }
 
     /**

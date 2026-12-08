@@ -24,8 +24,14 @@ final class PagesApi
 {
     private const TIMEOUT = 10;
 
-    public function __construct(private Settings $settings, private Http $http)
+    private Settings $settings;
+
+    private Http $http;
+
+    public function __construct(Settings $settings, Http $http)
     {
+        $this->settings = $settings;
+        $this->http     = $http;
     }
 
     public function isConfigured(): bool

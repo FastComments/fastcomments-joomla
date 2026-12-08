@@ -6,6 +6,21 @@ on:
   pull_request:
 
 jobs:
+  lint-php74:
+    name: Lint the package (PHP 7.4)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          coverage: none
+      - name: Lint
+        run: |
+          status=0
+          for f in $(git ls-files 'extensions/*.php' 'packaging/*.php'); do php -l "$f" > /dev/null || status=1; done
+          exit $status
+
   unit:
     name: Lint and unit tests (PHP ${{ matrix.php }})
     runs-on: ubuntu-latest
@@ -35,6 +50,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - joomla: '4.4 on PHP 7.4'
+            image: fastcomments-joomla-test:4.4-php7.4
+          - joomla: '4.4 on PHP 8.1'
+            image: joomla:4.4-php8.1-apache
           - joomla: '5.0'
             image: joomla:5.0-php8.2-apache
           - joomla: '5.4'

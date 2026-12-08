@@ -25,6 +25,7 @@ use Joomla\CMS\Event\Model\AfterDeleteEvent;
 use Joomla\CMS\Event\Model\AfterSaveEvent;
 use Joomla\CMS\Event\Model\PrepareFormEvent;
 use Joomla\CMS\Event\Plugin\AjaxEvent;
+use Joomla\CMS\Event\Result\ResultAwareInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Http\HttpFactory;
@@ -82,7 +83,8 @@ final class FastComments extends CMSPlugin implements SubscriberInterface, Datab
      */
     public function onContentAfterDisplay(Event $event): void
     {
-        if (!$event instanceof AfterDisplayEvent || $event->getContext() !== 'com_content.article') {
+        $args = self::contextAndItem($event, AfterDisplayEvent::class);
+        if ($args === null || $args[0] !== 'com_content.article') {
             return;
         }
 
@@ -92,7 +94,7 @@ final class FastComments extends CMSPlugin implements SubscriberInterface, Datab
         }
 
         $settings = $this->settings();
-        $item     = $event->getItem();
+        $item     = $args[1];
         if ($settings->tenantId() === '' || empty($item->id) || !$this->canView($settings)) {
             return;
         }
@@ -137,7 +139,7 @@ final class FastComments extends CMSPlugin implements SubscriberInterface, Datab
             $html .= WidgetRenderer::noscript($settings, $urlId, $pageUrl, $sso !== null && $sso[0] === 'sso' ? $sso[1] : null);
         }
 
-        $event->addResult($html);
+        self::addResult($event, $html);
     }
 
     /**
@@ -148,7 +150,8 @@ final class FastComments extends CMSPlugin implements SubscriberInterface, Datab
      */
     public function onContentBeforeDisplay(Event $event): void
     {
-        if (!$event instanceof BeforeDisplayEvent || !\in_array($event->getContext(), self::LIST_CONTEXTS, true)) {
+        $args = self::contextAndItem($event, BeforeDisplayEvent::class);
+        if ($args === null || !\in_array($args[0], self::LIST_CONTEXTS, true)) {
             return;
         }
 
@@ -158,7 +161,7 @@ final class FastComments extends CMSPlugin implements SubscriberInterface, Datab
         }
 
         $settings = $this->settings();
-        $item     = $event->getItem();
+        $item     = $args[1];
         if (!$settings->showCounts() || $settings->tenantId() === '' || empty($item->id) || !$this->canView($settings)) {
             return;
         }
@@ -168,7 +171,7 @@ final class FastComments extends CMSPlugin implements SubscriberInterface, Datab
             return;
         }
 
-        $event->addResult(WidgetRenderer::countBadge($settings, $app, ArticleThread::urlId((int) $item->id, $attribs)));
+        self::addResult($event, WidgetRenderer::countBadge($settings, $app, ArticleThread::urlId((int) $item->id, $attribs)));
     }
 
     /**
@@ -176,12 +179,8 @@ final class FastComments extends CMSPlugin implements SubscriberInterface, Datab
      */
     public function onContentPrepareForm(Event $event): void
     {
-        if (!$event instanceof PrepareFormEvent) {
-            return;
-        }
-
-        $form = $event->getForm();
-        if ($form->getName() !== 'com_content.article') {
+        $form = $event instanceof PrepareFormEvent ? $event->getForm() : $event->getArgument(0);
+        if (!$form instanceof Form || $form->getName() !== 'com_content.article') {
             return;
         }
 
@@ -194,11 +193,13 @@ final class FastComments extends CMSPlugin implements SubscriberInterface, Datab
      */
     public function onContentAfterSave(Event $event): void
     {
-        if (!$event instanceof AfterSaveEvent || $event->getIsNew() || !\in_array($event->getContext(), self::SAVE_CONTEXTS, true)) {
+        $args  = self::contextAndItem($event, AfterSaveEvent::class);
+        $isNew = $event instanceof AfterSaveEvent ? $event->getIsNew() : (bool) $event->getArgument(2);
+        if ($args === null || $isNew || !\in_array($args[0], self::SAVE_CONTEXTS, true)) {
             return;
         }
 
-        $item = $event->getItem();
+        $item = $args[1];
         $api  = $this->pagesApi();
         if ($api === null || empty($item->id)) {
             return;
@@ -223,11 +224,12 @@ final class FastComments extends CMSPlugin implements SubscriberInterface, Datab
      */
     public function onContentAfterDelete(Event $event): void
     {
-        if (!$event instanceof AfterDeleteEvent || !\in_array($event->getContext(), self::SAVE_CONTEXTS, true)) {
+        $args = self::contextAndItem($event, AfterDeleteEvent::class);
+        if ($args === null || !\in_array($args[0], self::SAVE_CONTEXTS, true)) {
             return;
         }
 
-        $item = $event->getItem();
+        $item = $args[1];
         $api  = $this->pagesApi();
         if ($api === null || empty($item->id)) {
             return;
@@ -259,16 +261,59 @@ final class FastComments extends CMSPlugin implements SubscriberInterface, Datab
      */
     public function onAjaxFastcomments(Event $event): void
     {
-        if (!$event instanceof AjaxEvent) {
-            return;
-        }
-
         [$status, $body] = $this->handleWebhook();
 
         $app = $this->getApplication();
         $app->setHeader('status', (string) $status, true);
         $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
-        $event->updateEventResult(json_encode($body));
+
+        if ($event instanceof AjaxEvent) {
+            $event->updateEventResult(json_encode($body));
+        } else {
+            self::addResult($event, json_encode($body));
+        }
+    }
+
+    /**
+     * The context and item of a content or model event. Joomla 5 and later
+     * dispatch typed events; Joomla 4.4 dispatches generic ones that carry the
+     * same values by position.
+     *
+     * @param  class-string  $typedClass  The event class Joomla 5 and later use.
+     *
+     * @return array{0: string, 1: object}|null
+     */
+    private static function contextAndItem(Event $event, string $typedClass): ?array
+    {
+        if ($event instanceof $typedClass) {
+            return [$event->getContext(), $event->getItem()];
+        }
+        if (class_exists($typedClass)) {
+            return null;
+        }
+
+        $context = $event->getArgument(0);
+        $item    = $event->getArgument(1);
+
+        return \is_string($context) && \is_object($item) ? [$context, $item] : null;
+    }
+
+    /**
+     * Joomla 4.4 collects plugin output in the event's "result" argument.
+     *
+     * @param  mixed  $value
+     */
+    private static function addResult(Event $event, $value): void
+    {
+        if ($event instanceof ResultAwareInterface) {
+            $event->addResult($value);
+            return;
+        }
+
+        $result   = $event->getArgument('result', []);
+        $result   = \is_array($result) ? $result : [];
+        $result[] = $value;
+        $event->setArgument('result', $result);
     }
 
     /**

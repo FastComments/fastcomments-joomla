@@ -1,7 +1,7 @@
 # FastComments for Joomla
 
 [![CI](https://github.com/FastComments/fastcomments-joomla/actions/workflows/ci.yml/badge.svg)](https://github.com/FastComments/fastcomments-joomla/actions/workflows/ci.yml)
-[![Joomla 5 and 6](https://img.shields.io/badge/Joomla-5%20%7C%206-blue)](https://www.joomla.org/)
+[![Joomla 4.4, 5 and 6](https://img.shields.io/badge/Joomla-4.4%20%7C%205%20%7C%206-blue)](https://www.joomla.org/)
 [![License: GPL v2+](https://img.shields.io/badge/License-GPLv2%2B-blue.svg)](LICENSE)
 
 Add real-time commenting, live chat, collaborative chat and image chat to your Joomla site with [FastComments](https://fastcomments.com).
@@ -31,9 +31,11 @@ The package installs:
 
 ## Requirements
 
-- Joomla 5.0 or later, including Joomla 6
-- PHP 8.1 or later
+- Joomla 4.4, 5 or 6
+- PHP 7.4 or later on Joomla 4.4, and PHP 8.1 or later on Joomla 5 and 6, as Joomla requires
 - A [FastComments](https://fastcomments.com) account. Plans start at $0.99/mo, and you can try it free.
+
+On Joomla 3, including sites with K2, use [FastComments for Joomla 3](https://github.com/FastComments/fastcomments-joomla-legacy).
 
 ## Installation
 
@@ -202,11 +204,12 @@ Integration tests boot Joomla, MariaDB, Mailpit and a mock FastComments API in D
 
 ```
 npm run build
-node test/run-integration.mjs                                         # Joomla 5.4
-JOOMLA_IMAGE=joomla:6.2-php8.4-apache node test/run-integration.mjs   # Joomla 6.2
+node test/run-integration.mjs                                                    # Joomla 5.4
+JOOMLA_IMAGE=joomla:6.2-php8.4-apache node test/run-integration.mjs              # Joomla 6.2
+JOOMLA_IMAGE=fastcomments-joomla-test:4.4-php7.4 node test/run-integration.mjs   # Joomla 4.4 on PHP 7.4
 ```
 
-See [test/README.md](test/README.md). CI runs both suites on every push, against Joomla 5.0, 5.4 and 6.2.
+See [test/README.md](test/README.md). CI runs both suites on every push, against Joomla 4.4 on PHP 7.4 and 8.1, 5.0, 5.4 and 6.2, and checks that the package parses on PHP 7.4.
 
 ## Releasing
 

@@ -49,15 +49,25 @@ async function main() {
         throw new Error('dist/pkg_fastcomments.zip is missing: run `npm run build` first');
     }
 
+    // Images Docker Hub does not have, such as fastcomments-joomla-test:4.4-php7.4,
+    // are built from test/images/joomla-<tag>.
+    const image = process.env.JOOMLA_IMAGE || 'joomla:5.4-php8.3-apache';
+    const local = image.match(/^fastcomments-joomla-test:(.+)$/);
+    if (local && !args.has('--reuse')) {
+        step(`building ${image}`);
+        execFileSync('docker', ['build', '-q', '-t', image, join(root, 'test', 'images', `joomla-${local[1]}`)], { stdio: 'inherit' });
+    }
+
     if (!args.has('--reuse')) {
-        step(`starting a fresh stack (${process.env.JOOMLA_IMAGE || 'joomla:5.4-php8.3-apache'})`);
+        step(`starting a fresh stack (${image})`);
         compose(['down', '-v', '--remove-orphans'], { stdio: 'inherit' });
         compose(['up', '-d', '--quiet-pull'], { stdio: 'inherit' });
     }
 
     step('waiting for the unattended Joomla install');
     await waitForSite();
-    console.log('Joomla ' + exec('php', '-r', 'define("_JEXEC", 1); require "/var/www/html/libraries/src/Version.php"; echo (new Joomla\\CMS\\Version())->getShortVersion();').trim());
+    console.log('Joomla ' + exec('php', '-r', 'define("_JEXEC", 1); define("JPATH_PLATFORM", 1); require "/var/www/html/libraries/src/Version.php"; echo (new Joomla\\CMS\\Version())->getShortVersion();').trim()
+        + ' on PHP ' + exec('php', '-r', 'echo PHP_VERSION;').trim());
 
     step('installing the package');
     exec('cp', '/opt/extensions/pkg_fastcomments.zip', '/var/www/html/tmp/pkg_fastcomments.zip');

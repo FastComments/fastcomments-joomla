@@ -26,7 +26,7 @@ The runner:
 
 | Option | Effect |
 |---|---|
-| `JOOMLA_IMAGE=joomla:6.2-php8.4-apache` | Joomla version to test. Default `joomla:5.4-php8.3-apache`. |
+| `JOOMLA_IMAGE=joomla:6.2-php8.4-apache` | Joomla version to test. Default `joomla:5.4-php8.3-apache`. `fastcomments-joomla-test:4.4-php7.4` is Joomla 4.4 on PHP 7.4, which Docker Hub does not have: the runner builds it from `test/images/joomla-4.4-php7.4`. |
 | `--reuse` | Keep the running stack; only reinstall the package and reseed. |
 | `--down` | Remove the stack afterwards. |
 | `JOOMLA_PORT`, `MAILPIT_PORT`, `MOCK_API_PORT` | Host ports. Defaults 8087, 8097 and 9087. |

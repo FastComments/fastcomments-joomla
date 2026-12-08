@@ -26,9 +26,13 @@ return new class () implements ServiceProviderInterface {
                 $config = (array) PluginHelper::getPlugin('content', 'fastcomments');
 
                 // Joomla 5.3 made the dispatcher argument optional and 7.0 removes it.
-                $plugin = version_compare(JVERSION, '5.3.0', '>=')
-                    ? new FastComments($config)
-                    : new FastComments($container->get(DispatcherInterface::class), $config);
+                // Joomla 4 takes it by reference, so it has to be a variable.
+                if (version_compare(JVERSION, '5.3.0', '>=')) {
+                    $plugin = new FastComments($config);
+                } else {
+                    $dispatcher = $container->get(DispatcherInterface::class);
+                    $plugin     = new FastComments($dispatcher, $config);
+                }
 
                 $plugin->setApplication(Factory::getApplication());
                 $plugin->setDatabase($container->get(DatabaseInterface::class));
